@@ -1,0 +1,165 @@
+
+/* Main RGB view. The Viser canvas stays mounted in its own rail slot. */
+#studio #cameraToolsTop, #studio #cameraToolsBottom {
+ position:absolute;left:0;right:0;display:flex;gap:6px;align-items:center;
+ background:var(--panel);padding:7px 10px;pointer-events:auto;flex-wrap:wrap;z-index:3;
+}
+#studio #cameraToolsTop {top:0;border-bottom:1px solid var(--line)}
+#studio #cameraToolsBottom {bottom:0;border-top:1px solid var(--line)}
+#studio .optics button,#studio #profilePane button {padding:5px 8px;font-size:12px;border-radius:7px;background:var(--box)}
+#studio .optics small,#studio #profilePane small {font-size:10px;color:var(--dim)}
+#studio .optics button[aria-pressed=true],#studio #profilePane button[aria-pressed=true] {color:var(--accent);background:var(--on);box-shadow:inset 0 0 0 1px var(--accent)}
+#studio .optics button:disabled{opacity:.43}
+#studio .optics button:hover,#studio #profilePane button:hover {color:var(--accent)}
+#studio #camName {font-size:13px;min-width:65px}
+#studio .optics .space{flex:1}
+#studio #cameraStage{position:absolute;inset:0;background:var(--bg);pointer-events:auto;z-index:1}
+#studio #cameraStage .photo {margin:0;position:absolute;border-radius:0;touch-action:none;cursor:crosshair}
+#studio #cameraStage img {height:100%;width:100%;object-fit:contain;pointer-events:none}
+#studio #cameraStage .line{display:none}
+#studio .camOverlay {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#studio #feedRail .photo img {aspect-ratio:auto;object-fit:contain;display:block}
+#studio #feedRail .tile {cursor:pointer}
+#studio #feedRail .tile .photo img {cursor:pointer}
+#studio #feedRail .tile .photo{aspect-ratio:4/3;display:flex;align-items:center;justify-content:center}
+#studio #feedRail .tile img{max-height:100%}
+#studio #feedRail .tile .camOverlay{height:auto;inset:auto;max-height:100%;object-fit:contain}
+#studio #feedRail .tile:hover .photo{outline:1px solid var(--accent)}
+#studio #viserSelect{display:block;text-align:left;padding:0;width:100%;background:transparent}
+#studio #viserSelect .bi{display:inline-flex;flex-direction:row;align-items:baseline;gap:7px}
+#studio #viserSelect .slot{display:block;aspect-ratio:4/3;border:1px solid var(--line);border-radius:8px}
+#studio #viserSelect:hover .slot{border-color:var(--accent)}
+body:has(#studio.videoMain) #root {left:var(--slot-x)!important;top:var(--slot-y)!important;width:var(--slot-w)!important;height:var(--slot-h)!important;pointer-events:none!important;overflow:hidden;border-radius:8px}
+#studio.videoMain #feedRail{background:transparent;box-shadow:inset 0 0 0 8px var(--panel)}
+#studio.videoMain #feedRail .tile,#studio.videoMain #viserSelect .line {background:var(--panel)}
+#studio.videoMain main > :not(.optics,#cameraStage,#timeline,#curves,#timing,#program):not(dialog){display:none!important}
+#studio.videoMain main #timeline {z-index:4;bottom:var(--cam-bottom,60px)}
+#studio.videoMain main :is(#curves,#timing){z-index:6}
+#studio #camStatus{position:absolute;transform:translateX(-50%);padding:4px 8px;background:var(--glass);border:1px solid var(--line);border-radius:8px;pointer-events:auto;max-width:190px;font-size:11px}
+#studio #camStatus::before{content:"";background:currentColor;width:7px;height:7px;display:inline-block;border-radius:50%;margin-right:6px}
+#studio #camStatus .bi {display:inline-flex;flex-direction:row;gap:4px;flex-wrap:wrap}
+#studio #profileValues small {display:block}
+#studio #goalActions{display:flex;gap:6px;margin:5px 0}
+#studio #goalActions button{flex:1}
+#studio #goalActions .bi{flex-direction:row;align-items:baseline;gap:4px}
+#studio #videoHelp{font-size:11px;line-height:1.45;color:var(--dim);max-width:300px}
+#studio #videoHelp .bi {display:inline-flex;align-items:baseline;gap:5px}
+#studio #viserSelect .slot {width:100%;height:calc((var(--rail) - 20px)*0.75)}
+#studio #viserSelect .line {justify-content:flex-start}
+#studio.videoMain main #toast:not([hidden]){display:block!important;z-index:12}
+#studio #goalActions button .bi {display:inline-flex;flex-direction:row;gap:4px}
+#studio #feedRail .tile img {width:100%;height:auto}
+#studio #cameraStage .tile {position:static}
+#studio #feedRail #viserSelect {position:relative;height:calc(26px + (var(--rail) - 20px)*.75);min-width:0}
+#studio #feedRail #viserSelect .line {position:absolute;top:0;left:0;right:0;display:flex;justify-content:flex-start}
+#studio #feedRail #viserSelect .slot {position:absolute;top:26px;left:0;width:100%;height:calc(100% - 26px)}
+#studio #camSteps{font-size:11px;color:var(--dim);margin-left:10px}
+#studio #camSteps small {display:block}
+#studio #cameraStage .photo:active{cursor:grabbing}
+/* The same bottom dock reserves space in both RGB and Viser. */
+#studio.hasProfiles main {bottom:calc(var(--bottom,0px) + var(--slices))}
+body:has(#studio.hasProfiles:not(.videoMain)) #root {
+ height:calc(100dvh - var(--bar) - var(--bottom,0px) - var(--strip) - var(--slices))!important
+}
+#studio #profilePane {
+ position:absolute;bottom:var(--bottom,0px);left:var(--rail);right:var(--inset);height:var(--slices);
+ background:var(--panel);pointer-events:auto;display:flex;flex-direction:column;
+ border-top:1px solid var(--line);padding:0 10px 9px;container-type:inline-size;
+}
+#studio #profileSplit{height:12px;margin:-4px -10px 0;z-index:1;cursor:ns-resize;touch-action:none;flex:none;display:grid;place-items:center}
+#studio #profileSplit:before{content:"";display:block;width:68px;height:4px;border-radius:5px;background:#6c7d90}
+#studio #profileSplit:hover:before{background:var(--accent)}
+#studio #profileHeader,#studio #profileValues,#studio #profileAxis,#studio #profileValues>div {display:flex;align-items:center;gap:8px}
+#studio #profileHeader{height:45px;flex:none;justify-content:space-between}
+#studio #profileAxis{gap:2px}
+#studio #profileHeader button {min-width:28px;height:30px}
+#studio #profileAxis button{font-size:16px}
+#studio #profileAxis #cam-scale{font-size:12px;min-width:41px}
+#studio #profileHeader #cam-fold {padding-left:0;background:none;text-align:left}
+#studio #cam-fold::before{content:"▾";color:var(--accent)}
+#studio #cam-fold[aria-expanded=false]::before{content:"▸"}
+#studio #profileValues{flex:1;justify-content:space-evenly;font-size:11px}
+#studio #profileValues output {font-size:14px;color:var(--accent);white-space:nowrap}
+#studio #profilePane small {margin:0;display:block;font-size:10px}
+#studio #profileGrid {display:flex;gap:8px;flex:1;min-height:0}
+#studio #profileGrid>div{flex:1;min-width:0;background:var(--bg);border-radius:9px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line)}
+#studio #profileGrid>div>div{height:29px;display:flex;align-items:center;justify-content:space-between;padding:0 10px 0 4px;color:var(--dim);font-size:11px}
+#studio #profileGrid button{background:transparent;gap:6px;padding:3px 6px}
+#studio #profileGrid button::after{content:"⤢";font-size:15px;color:var(--accent)}
+#studio #profileGrid button[aria-pressed=true]::after{content:"↙"}
+#studio #profileGrid button .bi,#studio #cameraToolsBottom .bi{display:flex;flex-direction:row;align-items:baseline;gap:5px}
+#studio #profileGrid canvas{display:block;width:100%;flex:1;min-height:0;cursor:default;touch-action:none}
+#studio #cameraToolsBottom{padding:4px 10px}
+#studio #cameraToolsBottom button{height:28px}
+#studio #cameraToolsBottom #camSteps small{display:inline;margin-left:5px}
+#studio #cameraToolsBottom #camSteps{margin-left:3px}
+#studio #cameraToolsTop{padding:5px 10px}
+@container(max-width:685px){
+ #studio #profileValues>div{display:block}
+ #studio #profileValues .bi{display:flex;flex-direction:row;gap:3px;align-items:baseline;white-space:nowrap}
+ #studio #profileValues output{font-size:12px}
+ #studio #cameraToolsBottom #camSteps{display:none}
+}
+#studio #sliceWidth,#studio #sliceKey,#studio #sliceKey>span{display:flex;align-items:center;gap:6px;font-size:11px;white-space:nowrap}
+#studio #sliceWidth .bi,#studio #sliceKey .bi{display:flex;flex-direction:column}
+#studio #sliceMM{font:inherit;color:var(--accent);border:1px solid var(--line);background:var(--box);padding:5px;border-radius:6px}
+#studio #sliceKey>span::before{content:"";width:9px;height:6px;border:1.5px solid currentColor;border-radius:2px}
+#studio #sliceKey>span:first-child::before{background:#293544;border-color:#f8fcff}
+#studio #sliceKey>span:last-child::before{background:#ffd84a24;border-color:#ffda4a}
+@container(max-width:880px){#studio #sliceKey{display:none}}
+@container(max-width:710px){#studio #sliceWidth .bi{display:none}#studio #profileHeader{gap:3px}#studio #profileValues{gap:3px}}
+@container(min-width:745px) and (max-width:880px){
+ #studio #sliceKey{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+ #studio #sliceKey .bi{flex-direction:row;align-items:baseline;gap:3px}
+}
+
+/* The selected projection and its centre are local to this browser. */
+#studio #projectionModes,#studio #projectionCenter{
+  display:flex;gap:1px;background:var(--bg);border-radius:8px;padding:2px;
+}
+#studio #profileHeader :is(#projectionModes,#projectionCenter) button {
+  background:transparent;min-height:34px;padding:3px 10px;font-size:12px;border:1px solid transparent;
+}
+#studio #profileHeader :is(#projectionModes,#projectionCenter) button[aria-pressed=true]{
+  background:color-mix(in srgb,var(--accent) 13%,var(--bg));border-color:color-mix(in srgb,var(--accent) 46%,transparent);color:var(--accent);
+}
+#studio #projectionCenter #cam-target[aria-pressed=true]{
+  color:var(--gold);border-color:#dca92f85;background:#cba22c16;
+}
+#studio #profileInfo{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:31px;padding:0 2px 5px}
+#studio #profileInfo #profileValues>div {display:flex;align-items:center;gap:5px}
+#studio #profileInfo #profileValues output{font-size:12px}
+#studio #profileInfo #sliceKey{display:flex;flex-direction:row;font-size:11px;gap:10px}
+#studio #profileInfo #sliceKey .bi{display:block}
+#studio #heightKey{display:flex;align-items:center;gap:5px;font-size:10px;white-space:nowrap;color:var(--dim)}
+#studio #heightKey i{width:45px;height:6px;border-radius:3px;background:linear-gradient(90deg,#36ddb2,#60bfdb,#9e9fff)}
+#studio #profilePane.topView #cam-long{opacity:1;cursor:default}
+#studio #profilePane.topView #cam-long::after{display:none}
+#studio #profilePane.topView #cam-long .bi{white-space:nowrap}
+#studio #profileGrid>div>div{height:24px;flex:none}
+@container(max-width:780px){
+  #studio #profileHeader :is(#projectionModes,#projectionCenter) button{padding-inline:6px}
+  #studio #profileInfo{gap:6px}
+  #studio #profileInfo #profileValues>div{display:block}
+}
+@container(max-width:680px){
+  #studio #profileHeader{gap:3px}
+  #studio #profileHeader :is(#projectionModes,#projectionCenter) button{padding-inline:3px;font-size:11px}
+  #studio #profileHeader #cam-fold .bi{display:none}
+  #studio #profileInfo #sliceKey{display:none}
+  #studio #profileInfo #profileValues .bi{display:block}
+}
+#studio #profileFilters,#studio #profileFilters>div,#studio #profileCeiling {
+  display:flex;align-items:center;gap:4px
+}
+#studio #profileFilters {gap:14px;padding:0 0 6px;flex-wrap:wrap}
+#studio #profileFilters button {font-size:11px;padding:4px 7px;min-height:26px}
+#studio #profileFilters .bi {display:flex;flex-direction:row;gap:4px;align-items:baseline;white-space:nowrap}
+#studio #profileCeiling {flex:1;min-width:190px;gap:8px;font-size:11px;justify-content:flex-end}
+#studio #profileMax {max-width:230px}
+#studio #profileMaxValue {color:var(--accent);width:46px;text-align:right;white-space:nowrap}
+@container(max-width:805px){
+  #studio #profileFilters {gap:7px}
+  #studio #profileFilters .bi {flex-direction:column;gap:0;align-items:center}
+  #studio #profileFilters button {padding:2px 5px}
+}

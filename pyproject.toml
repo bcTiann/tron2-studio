@@ -1,0 +1,47 @@
+[build-system]
+requires = ["uv_build>=0.12.24,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "tron2-studio"
+version = "0.2.0"
+description = "Local TRON2A workspace for reachability, motion planning, teaching and RGB-D inspection"
+authors = [{ name = "bcTiann" }]
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md"]
+dependencies = [
+    "ruckig==0.19.4", "ompl==2.0.3", "trimesh>=4.5,<6", "websockets>=14,<17",
+    "daqp>=0.7.2,<0.8",
+    "mink>=1.1.0,<1.2",
+    "mujoco>=3.5.0,<3.6",
+    "numpy>=1.26.4,<2",
+    "scipy>=1.15.3,<2",
+    "viser>=1.1.1,<1.2",
+    "websocket-client>=1.9,<2",
+    "yourdfpy>=0.0.60,<0.1",
+]
+
+[project.optional-dependencies]
+reach = []  # Planning ships with the default installation.
+camera = [
+    "opencv-python-headless>=4.11,<4.12",
+    "pyrealsense2-macosx==2.56.5 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
+[project.urls]
+Repository = "https://github.com/bcTiann/tron2-studio"
+Issues = "https://github.com/bcTiann/tron2-studio/issues"
+Releases = "https://github.com/bcTiann/tron2-studio/releases"
+
+[tool.ruff]
+line-length = 110
+
+[project.scripts]
+tron2-studio = "tron2_pose_studio.cli:studio_main"
+tron2-classic = "tron2_pose_studio.cli:main"
+
+[tool.uv.build-backend]
+module-name = "tron2_pose_studio"
+source-include = ["tools/curobo/**", "integrations/**", "AGENTS.md", "CLAUDE.md", "docs/**", "tests/**", "uv.lock", ".python-version"]

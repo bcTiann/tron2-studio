@@ -1,0 +1,285 @@
+diff --git a/env/camera_manager/camera_manager.py b/env/camera_manager/camera_manager.py
+index 501b741..0b26329 100644
+--- a/env/camera_manager/camera_manager.py
++++ b/env/camera_manager/camera_manager.py
+@@ -225,7 +225,10 @@ class CameraManager:
+                     )
+
+                 # Args
+-                args_info = REAL_MAP.get(camera_config.camera.type, None)
++                args_info = REAL_MAP.get(camera_config.camera.type)
++                if "calibration" in camera_config.camera:
++                    args_info = OmegaConf.to_container(camera_config.camera.calibration)
++                    args_info["resolution"] = tuple(args_info["resolution"])
+                 if args_info is None:
+                     raise ValueError(f"Camera type {camera_config.camera.type} not found in template map.")
+
+@@ -335,6 +338,13 @@ class CameraManager:
+                             near_distance=args_info["clipping_range"][0],
+                             far_distance=args_info["clipping_range"][1],
+                         )
++                    if "camera_matrix" in args_info:
++                        (fx, _, cx), (_, fy, cy), _ = args_info["camera_matrix"]
++                        cur_camera.set_focal_length(2.0)
++                        cur_camera.set_horizontal_aperture(2.0 * cur_camera_resolution[0] / fx)
++                        cur_camera.set_opencv_pinhole_properties(
++                            cx=cx, cy=cy, fx=fx, fy=fy, pinhole=list(args_info["distortion"]) + [0.0] * 7
++                        )
+                     self.cameras[env_id].append(cur_camera)
+
+                 cam_id += 1
+@@ -458,6 +468,8 @@ class CameraManager:
+         """
+         camera_name = self.camera_names[env_id][cam_id]
+         camera_cfg = self.camera_config[camera_name]
++        if "calibration" in camera_cfg.camera:
++            return np.asarray(camera_cfg.camera.calibration.camera_matrix, dtype=np.float64)
+         args_info = REAL_MAP.get(camera_cfg.camera.type, None)
+         if args_info is None or "focal_length" not in args_info or "horizontal_aperture" not in args_info:
+             return np.eye(3, dtype=np.float64)
+diff --git a/env/environment/isaac/direct_rl_env.py b/env/environment/isaac/direct_rl_env.py
+index b0e5fa6..0fbab3b 100644
+--- a/env/environment/isaac/direct_rl_env.py
++++ b/env/environment/isaac/direct_rl_env.py
+@@ -9,10 +9,38 @@ class CustomDirectRLEnv(DirectRLEnv):
+     def sim_step(self, render: bool = True):
+         is_rendering = self.sim.has_gui() or self.sim.has_rtx_sensors()
+
++        if not hasattr(self, "_settling_steps"):
++            self._settling_steps = max(
++                (bot.configure_physics_substeps(self.physics_dt)
++                 for bot in self.scene.articulations.values()
++                 if hasattr(bot, "configure_physics_substeps")), default=1
++            )
+         for _ in range(self.cfg.decimation):
+             self._sim_step_counter += 1
+             self.scene.write_data_to_sim()
+-            self.sim.step(render=False)
++            driver = getattr(self, "tron2_arm", None)
++            dt = self.physics_dt
++            if driver is not None:
++                dt = driver.policy_step(dt)
++            elif self._settling_steps > 1:
++                # During reset the Arm plugin is offline. Resolve the same
++                # 4 ms interval with smaller steps for the firmware drives.
++                dt /= self._settling_steps
++                for i in range(self._settling_steps):
++                    if i:
++                        self.scene.update(dt=dt)
++                        bot = getattr(self, "tron2_settling_bot", None)
++                        if bot is not None and i < self._settling_steps - 1:
++                            bot.settling_efforts_only = True
++                            try:
++                                self.scene.write_data_to_sim()
++                            finally:
++                                bot.settling_efforts_only = False
++                        else:
++                            self.scene.write_data_to_sim()
++                    self.sim.physics_sim_view.step(dt)
++            else:
++                self.sim.step(render=False)
+             if (
+                 self.cfg.sim.render_interval > 0
+                 and self._sim_step_counter % self.cfg.sim.render_interval == 0
+@@ -20,7 +48,7 @@ class CustomDirectRLEnv(DirectRLEnv):
+                 and render
+             ):
+                 self.sim.render()
+-            self.scene.update(dt=self.physics_dt)
++            self.scene.update(dt=dt)
+             if self.post_physics_step_callback is not None:
+                 self.post_physics_step_callback()
+
+diff --git a/env/environment/task_env.py b/env/environment/task_env.py
+index ed18761..28f076d 100644
+--- a/env/environment/task_env.py
++++ b/env/environment/task_env.py
+@@ -17,6 +17,13 @@ class TaskEnv(BaseEnv):
+         self.scene_config = config.scene
+         self.num_envs = self.sim_config.scene.num_envs
+         self.env_spacing = self.sim_config.scene.env_spacing
++        robots = config.robot.get("robots", [])
++        self.use_tron2_arm = (self.num_envs == 1 and len(robots) == 1 and
++                                robots[0].get("robot_name") == "tron2")
++        if self.use_tron2_arm:
++            from omegaconf import OmegaConf
++            OmegaConf.update(config.sim, "device", "cpu", force_add=True)
++            OmegaConf.update(config.sim, "use_fabric", True, force_add=True)
+         self.device = self.sim_config.get("device", "cpu")
+         self.dt = self.sim_config.dt
+
+@@ -111,6 +118,26 @@ class TaskEnv(BaseEnv):
+         finally:
+             self.placement_monitor.end_action()
+
++    def setup_physics(self, sim):
++        super().setup_physics(sim)
++        if self.use_tron2_arm:
++            self.physics_interface.overwrite_gpu_setting(0)
++
++    def start_tron2(self):
++        if self.use_tron2_arm and getattr(self.sim, "tron2_arm", None) is None:
++            from env.robot_manager.tron2_arm import ArmSimulation
++            self.sim.tron2_settling_bot = None
++            self.sim.tron2_arm = ArmSimulation(self)
++
++    def release_tron2(self):
++        driver = getattr(self.sim, "tron2_arm", None)
++        if driver is not None:
++            self.sim.tron2_arm = None
++            # Studio releases the driver before restoring the articulation.
++            # Never retain PhysX views, drive tensors or firmware across resets.
++            self._parked_arm, driver.arm = driver.arm, None
++            driver.close()
++
+     def sim_step(self, render: bool = True):
+         if self.contact_monitor is not None:
+             self.contact_monitor.capture_pre_step()
+@@ -141,6 +168,15 @@ class TaskEnv(BaseEnv):
+             self.camera_manager.update_env_seeds(self.env_seeds)
+
+     def reset(self, seed: Any | None = None, options: dict[str, Any] | None = None):
++        self.release_tron2()
++        if self.use_tron2_arm and self.robot_manager.robot_key:
++            # Standalone evaluation may not restore the articulation like
++            # Studio does. Do not sweep through a new layout from the old pose.
++            bot = self.robot_manager.robot_key[0]
++            q, dq = bot.data.default_joint_pos, bot.data.default_joint_vel
++            bot.write_joint_state_to_sim(q, dq)
++            bot.set_joint_position_target(q)
++            bot.set_joint_velocity_target(dq)
+         super().reset(seed=seed, options=options)
+         if self.contact_monitor is not None:
+             self.contact_monitor.invalidate()
+@@ -148,6 +184,8 @@ class TaskEnv(BaseEnv):
+             self.placement_monitor.invalidate()
+         self.scene_manager.reload_scene()
+         self.robot_manager.reset()
++        if self.use_tron2_arm:
++            self.sim.tron2_settling_bot = self.robot_manager.robot_key[0]
+         for _ in range(300):
+             self.sim_step(render=False)
+         self.camera_manager.reset()
+@@ -157,10 +195,17 @@ class TaskEnv(BaseEnv):
+         if self.placement_monitor is not None:
+             self.placement_monitor.reset()
+
++        if not getattr(self, "_loading_layout", False):
++            self.start_tron2()
++
+     def step(self, meta_control_list: List[ControlSeq]):
+         self.robot_manager.control_robot(meta_control_list=meta_control_list)
+
+     def close(self):
++        self.release_tron2()
++        if getattr(self, "_parked_arm", None) is not None:
++            self._parked_arm.close()
++            self._parked_arm = None
+         if self.placement_monitor is not None:
+             self.placement_monitor.stop()
+         if self.contact_monitor is not None:
+diff --git a/env/robot_manager/robot_manager.py b/env/robot_manager/robot_manager.py
+index 11b552c..4a50d70 100644
+--- a/env/robot_manager/robot_manager.py
++++ b/env/robot_manager/robot_manager.py
+@@ -446,6 +446,8 @@ class RobotManager:
+             type = camera_cfg.get("type", None)
+             if type is not None:
+                 target_cfg["type"] = type
++            if "calibration" in camera_cfg:
++                target_cfg["calibration"] = camera_cfg["calibration"]
+             mesh = camera_cfg.get("mesh", None)
+             if mesh is not None:
+                 target_cfg["mesh"] = mesh
+@@ -457,6 +459,13 @@ class RobotManager:
+                 if robot.type != "target":
+                     continue
+                 robot_mount_name, idx = _get_robot_mount_name(i, idx)
++                # Register explicitly named cameras once per physical articulation.
++                body_cameras = getattr(robot, "body_cameras", None)
++                if self.use_scene_cfg[i] and body_cameras is not None:
++                    for camera in body_cameras():
++                        name = camera["name"]
++                        config[name] = {"camera": {}}
++                        _apply_camera_cfg(camera, config[name]["camera"], robot_mount_name)
+                 camera_cfg = getattr(robot, "camera", None)
+                 if camera_cfg is None:
+                     continue
+@@ -499,7 +508,9 @@ class RobotManager:
+                 self.robot_key.append(self.scene[f"robot{idx}"])
+                 idx += 1
+         for idx, robot in enumerate(self.robot_list):
+-            robot.gripper_joint_indices, gripper_names = self.robot_key[idx].find_joints(robot.gripper_joints_name)
++            robot.gripper_joint_indices, gripper_names = self.robot_key[idx].find_joints(
++                robot.gripper_joints_name, preserve_order=getattr(robot, "preserve_gripper_order", False)
++            )
+             robot.gripper_joints_name = gripper_names
+
+             if robot.robot_type == "arm":
+@@ -673,6 +684,7 @@ class RobotManager:
+
+
+ ROBOT_CLASS_REGISTRY = {
++    "tron2": {"module": "tron2", "classes": ("Tron2Left", "Tron2Right")},
+     "franka": {
+         "module": "franka",
+         "classes": ("Franka",),
+@@ -685,6 +697,7 @@ ROBOT_CLASS_REGISTRY = {
+
+
+ ROBOT_CONFIG_REGISTRY = {
++    "tron2": "tron2",
+     "franka": "franka",
+     "x5": "x5",
+ }
+diff --git a/env/seed_manager/seed_manager.py b/env/seed_manager/seed_manager.py
+index cc73d6b..89dbf84 100644
+--- a/env/seed_manager/seed_manager.py
++++ b/env/seed_manager/seed_manager.py
+@@ -8,6 +8,23 @@ from env.global_configs import ASSETS_PATH, BENCHMARK
+ from utils.load_file import *
+
+
++# These TRON2 tasks reuse the ARX X5 saved layouts. In the dual_tron2
++# mounting frame, forward is world +Y. Only translate tabletop assemblies.
++_TRON2_TABLE_TASKS = frozenset({
++    "stack_blocks", "stack_bowls", "hang_mugs", "push_T", "pack_objects_into_box", "insert_tubes",
++})
++_TRON2_TOWARD_BASE_M = 0.18
++
++
++def _shift_tron2_tabletop(layout):
++    """Transform a freshly decoded layout once, before scene creation or reset."""
++    for group in ("Rigid", "Geometry"):
++        for instances in layout.get(group, {}).values():
++            for item in instances:
++                if item.get("relative_plane") == "Table":
++                    item["default_pos"][1] -= _TRON2_TOWARD_BASE_M
++
++
+ class SeedManager:
+     def __init__(self, config: Mapping[str, Any]):
+         self.config: Mapping[str, Any] = config
+@@ -96,6 +113,8 @@ class SeedManager:
+         if file_path is None or not os.path.exists(file_path):
+             raise ValueError(f"Scene layout file not found for seed {seed} at expected path {file_path}.")
+         data = load_json(file_path)
++        if self.config_name == "tron2" and self.task_name in _TRON2_TABLE_TASKS:
++            _shift_tron2_tabletop(data)
+         return data
+
+     def eval_step(self):
+diff --git a/env_cfg/robot/_robot_info.json b/env_cfg/robot/_robot_info.json
+index 48fd5fa..ed83269 100644
+--- a/env_cfg/robot/_robot_info.json
++++ b/env_cfg/robot/_robot_info.json
+@@ -2,5 +2,9 @@
+     "dual_x5": {
+         "arm_dim": [6, 6],
+         "ee_dim": [1, 1]
++    },
++    "dual_tron2": {
++        "arm_dim": [7, 7],
++        "ee_dim": [1, 1]
+     }
+ }

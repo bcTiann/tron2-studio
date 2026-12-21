@@ -1,0 +1,30 @@
+name: Package checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: uv sync --locked --extra camera
+      - run: .venv/bin/tron2-studio --fetch-model
+      - run: .venv/bin/python -m unittest discover -s tests
+      - run: node --test tests/*.cjs
+      - run: cd integrations/robodojo/overlay && ../../../.venv/bin/python -m unittest discover -s tests
+      - run: uv build
+      - name: Check the installed wheel outside the source tree
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/wheel"
+          uv pip install --python "$RUNNER_TEMP/wheel/bin/python" dist/*.whl
+          cd "$RUNNER_TEMP"
+          wheel/bin/tron2-studio --help
+          wheel/bin/tron2-studio --fetch-model

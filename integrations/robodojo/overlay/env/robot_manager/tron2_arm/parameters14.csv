@@ -1,0 +1,15 @@
+arm,joint,name,MJCF_frictionloss_Nm,MJCF_damping_Nms_rad,MJCF_armature_kgm2
+L,J1,proximal_pitch_L_Joint,1.1649,0.8667,0.0685894
+L,J2,proximal_roll_L_Joint,0.9003,1.6301,0.0685894
+L,J3,proximal_yaw_L_Joint,1.7622,0.1308,0.0169834
+L,J4,elbow_L_Joint,0.666,0.5259,0.0169834
+L,J5,wrist_yaw_L_Joint,0.2572,0.1668,0.0166082
+L,J6,wrist_pitch_L_Joint,0.4255,0.0455,0.0166082
+L,J7,wrist_roll_L_Joint,0.3555,0.1864,0.0166082
+R,J1,proximal_pitch_R_Joint,1.1649,0.8667,0.0685894
+R,J2,proximal_roll_R_Joint,0.9003,1.6301,0.0685894
+R,J3,proximal_yaw_R_Joint,1.7622,0.1308,0.0169834
+R,J4,elbow_R_Joint,0.666,0.5259,0.0169834
+R,J5,wrist_yaw_R_Joint,0.2572,0.1668,0.0166082
+R,J6,wrist_pitch_R_Joint,0.4255,0.0455,0.0166082
+R,J7,wrist_roll_R_Joint,0.3555,0.1864,0.0166082

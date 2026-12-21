@@ -1,0 +1,16 @@
+[Unit]
+Description=TRON2 Studio cuRobo workspace scan
+StartLimitIntervalSec=180
+StartLimitBurst=4
+
+[Service]
+Type=simple
+WorkingDirectory=%h/tron2-curobo/studio
+Environment=GPU=0
+ExecStart=/bin/bash server.sh daemon.py
+Restart=on-failure
+RestartSec=8
+UMask=0077
+
+[Install]
+WantedBy=default.target
