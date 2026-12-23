@@ -55,7 +55,24 @@ def _matrix(value, shape: tuple[int, ...], label: str) -> np.ndarray:
     return array
 
 
-class Tron2Calibration:
+class CameraKinematics:
+    """One FK update per synchronized set of virtual or measured cameras."""
+
+    def camera_poses(self, model_joints):
+        """All cameras for one sample of URDF angles. Apply no ROS encoder correction."""
+        with self._fk_lock:
+            q = dict.fromkeys(self._model.actuated_joint_names, 0.0)
+            if model_joints.keys() - q.keys() or not all(np.isfinite(v) for v in model_joints.values()):
+                raise ValueError("Invalid joint sample")
+            q.update(model_joints)
+            self._model.update_cfg(q)
+            return {
+                k: self._model.get_transform(c.parent_link, self.base_link) @ c.mount_cv
+                for k, c in self.cameras.items()
+            }
+
+
+class Tron2Calibration(CameraKinematics):
     """Read data files only. FK is evaluated from the supplied assembly URDF."""
 
     def __init__(self, bundle: Path, calibration_root: Path):
@@ -210,19 +227,6 @@ class Tron2Calibration:
             q.update(model_joints)
             self._model.update_cfg(q)
             return self._model.get_transform(link, self.base_link).copy()
-
-    def camera_poses(self, model_joints):
-        """All cameras for one sample of URDF angles. Apply no ROS encoder correction."""
-        with self._fk_lock:
-            q = dict.fromkeys(self._model.actuated_joint_names, 0.0)
-            if model_joints.keys() - q.keys() or not all(np.isfinite(v) for v in model_joints.values()):
-                raise ValueError("Invalid joint sample")
-            q.update(model_joints)
-            self._model.update_cfg(q)
-            return {
-                k: self._model.get_transform(c.parent_link, self.base_link) @ c.mount_cv
-                for k, c in self.cameras.items()
-            }
 
     def pose_cv(self, name: str, joints: Mapping[str, float]) -> np.ndarray:
         """Return T_base_camera for the OpenCV camera frame using named ROS joint positions."""

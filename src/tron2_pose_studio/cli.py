@@ -153,19 +153,20 @@ def parse_options(argv=None):
             parser.error("Use --offline without a robot source")
     if any(x is not None for x in (args.isaac_host, args.isaac_root, args.isaac_task)):
         args.isaac_task = args.isaac_task or "stack_blocks"
+        virtual = args.offline and not any((args.robot_host, args.camera_host, args.bundle, args.calibration_root))
         if not (
             args.isaac_host
             and args.isaac_root
             and args.studio
             and (args.studio_sources or (args.offline and not args.robot_host))
             and not args.reach_snapshot
-            and args.bundle
-            and args.robot_id
+            and (virtual or (args.bundle and args.calibration_root and args.robot_id))
             and args.isaac_root.startswith("/")
             and re.fullmatch(r"(?:[\w.]+@)?[\w][\w.-]*", args.isaac_host)
         ):
             parser.error(
-                "Isaac needs --studio, --offline or --studio-sources, SSH host, absolute root and matching calibration"
+                "Isaac needs --studio, --offline or --studio-sources, SSH host, absolute root. "
+                "For hardware or custom calibration provide ID, bundle and calibration root."
             )
         try:
             import cv2  # noqa: F401
@@ -261,6 +262,11 @@ def models(args):
         assembly = Path(calibration.provenance["urdf"]["path"])
         if args.camera_host and not getattr(args, "studio_sources", False):
             camera = root / "sp_vision/configs/head_config.json"
+    elif getattr(args, "isaac_host", None) and args.offline:
+        from .sim_camera import SimulationRig
+
+        calibration = SimulationRig(vendor)
+        print("Isaac Lab · virtual RGB-D cameras · 640×480", flush=True)
     return calibration, load_visual_urdf(assembly, vendor, reach=getattr(args, "reach", False)), camera
 
 

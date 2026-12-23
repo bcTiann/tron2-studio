@@ -23,6 +23,7 @@ from ..client import PROTOCOL_JOINT_NAMES
 from ..presets import Pose
 from ..reach.limits import CURRENT, planning_start
 from ..reach.world import SLICES
+from ..sim_camera import SimulationRig
 from . import ISAAC_TASKS
 from .vision import NAMES, View
 
@@ -44,7 +45,7 @@ def stack_blocks_scene(scene):
     return replace(scene, edge=0.09, table_y=0.07, height=-0.48, table_size=(1.10, 1.40, 0.05))
 
 
-def launch(host, root, task="stack_blocks"):
+def launch(host, root, task="stack_blocks", *, rig=None):
     if task not in ISAAC_TASKS:
         raise ValueError("Unsupported RoboDojo task")
     if not re.fullmatch(r"(?:[\w.]+@)?[\w][\w.-]*", host) or not root.startswith("/"):
@@ -53,9 +54,10 @@ def launch(host, root, task="stack_blocks"):
     if shared and not re.fullmatch(r"[0-9]+", shared):
         raise ValueError("TRON2_ISAAC_SHARED_GPU must be a GPU index")
     worker = (HERE / "isaac_worker.py").read_bytes()
+    profile = rig.payload() if isinstance(rig, SimulationRig) else ""
     script = (
         f"cd {shlex.quote(root)} || exit 1\nsize={len(worker)}\ntask={shlex.quote(task)}\n"
-        f"shared_gpu={shared}\n"
+        f"shared_gpu={shared}\nvirtual_rig={shlex.quote(profile)}\n"
         + (HERE / "isaac.sh").read_text()
     )
     command = [
@@ -300,7 +302,7 @@ class Isaac:
     def __init__(self, args, cal, post):
         self.host, self.root = args.isaac_host, args.isaac_root
         self.task = getattr(args, "isaac_task", "stack_blocks")
-        self.command, self.source = launch(self.host, self.root, self.task)
+        self.command, self.source = launch(self.host, self.root, self.task, rig=cal)
         self.layout = self.layouts = 0
         self.stream = self.episode = 0
         self.transition = "start"
@@ -763,7 +765,7 @@ class Isaac:
             task = self.task if action == "retry" else action
             if task == self.task and self.status != "lost":
                 return
-            command, source = launch(self.host, self.root, task)
+            command, source = launch(self.host, self.root, task, rig=self.cal)
         elif self.status != "live" or not self.layouts:
             return
         elif action == "reset":

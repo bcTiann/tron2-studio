@@ -33,7 +33,15 @@ CUDA_VISIBLE_DEVICES=0 python Assets/Robots/tron2/convert.py
 
 The converter verifies the mesh identifiers, imports the URDF, adjusts mimic joints and writes `Assets/Robots/tron2/usd/TRON2.usd` with its configuration layers. Keep the original URDF alongside it. Select an available GPU. The conversion depends on the Isaac importer and prim layout. To check gripping with a pre-positioned block, run `python -m scripts.check_tron2_grip` in the configured environment.
 
-For cameras, supply `Assets/Robots/tron2/calibration.json`. Copy only the `cameras` object from your matching Tron2 GUI bundle inside a JSON object with the same key. The entries `head`, `left_wrist` and `right_wrist` each need `parent_link`, `T_parent_camera_cv` (4×4 optical-to-parent transform in metres), `image_size`, `camera_matrix` and `distortion`. See [camera loading](overlay/env/robot_manager/robot_class/tron2.py). Keep calibration files local.
+**Simulation only with Tron2 GUI:** skip the calibration file. The [desktop launcher](../../docs/isaac.md) passes three virtual camera profiles in the process environment for each launch. For an existing installation, update `env/robot_manager/robot_class/tron2.py` from this overlay before starting. This does not change any existing calibration on disk.
+
+**Standalone RoboDojo with virtual cameras:** on the desktop, run the following from the Tron2 GUI checkout. Copy the generated JSON to the simulation host. In the shell launching RoboDojo, run `export TRON2_GUI_SIM_CAMERAS="$(cat virtual-cameras.json)"`. Unset this variable to restore file-based calibration. This step is unnecessary when launching from the GUI.
+
+```bash
+uv run --locked python -m tron2_pose_studio.sim_camera > virtual-cameras.json
+```
+
+**Measured camera mode:** supply `Assets/Robots/tron2/calibration.json`. Copy only the `cameras` object from your matching Tron2 GUI bundle inside a JSON object with the same key. The entries `head`, `left_wrist` and `right_wrist` each need `parent_link`, `T_parent_camera_cv` (4×4 optical-to-parent transform in metres), `image_size`, `camera_matrix` and `distortion`. See [camera loading](overlay/env/robot_manager/robot_class/tron2.py). Keep calibration files local.
 
 ## Run with Tron2 GUI
 

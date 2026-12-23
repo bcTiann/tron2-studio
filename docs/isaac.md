@@ -1,6 +1,25 @@
 # Isaac Lab 与 RoboDojo
 
-默认驱动无需下载主控升级包或夹爪固件。请先阅读[标定文件清单](studio-sources.md#runtime)，再按[仿真端配置](../integrations/robodojo/README.md)准备 Linux 运行环境、任务和机器人资产。桌面端只需要 Tron2 GUI 和相机依赖。两边使用匹配的相机标定，`ROBOT_ID` 对应标定包内的 `robot_accid`，`ISAAC_ROOT` 是远端 RoboDojo 根目录的绝对路径。
+## 没有真机时
+
+先按[仿真端配置](../integrations/robodojo/README.md)准备 Linux GPU 主机、Isaac Lab、RoboDojo 和资产。已安装旧版的用户需要将新版 `integrations/robodojo/overlay/env/robot_manager/robot_class/tron2.py` 同步到远端同名位置。若有本地修改，请合并 `body_cameras` 和相关导入。无需主控包、夹爪固件、设备编号或标定目录。
+
+在桌面端设置 SSH 目标和仿真主机上的绝对路径，启动后点「连接仿真」。首次运行会校验公开机器人模型。
+
+```bash
+export ISAAC_HOST=user@gpu-box
+export ISAAC_ROOT=/srv/RoboDojo-TRON2
+uv run --locked --extra camera tron2-gui --studio-sources \
+  --isaac-host "$ISAAC_HOST" --isaac-root "$ISAAC_ROOT" --isaac-task stack_bowls
+```
+
+[虚拟相机](../src/tron2_pose_studio/sim_camera.py)使用 640 × 480 无畸变针孔模型，主点 (320, 240)。头部焦距 370 px，跟随 head_pitch_Link。双腕焦距 330 px，跟随左右 wrist_roll，向夹指方向倾斜 15°。这些是按公开模型设计的仿真参数，不能用作真机标定。
+
+每次启动和切换任务时，桌面端通过 SSH 把同一组内外参交给仿真进程，覆盖本次运行的相机设置，不写入远端标定文件。若看到 “Update the Tron2 GUI RoboDojo overlay”，请更新上面提到的适配器。复位后检查头部画面能看到桌面、左右腕能看到各自夹指，移动手臂时观察点云与桌面是否对齐。
+
+## 使用实测参数
+
+同时接入真机或要复现实测安装位置时，按[标定文件清单](studio-sources.md#runtime)准备完整参数，并在远端安装对应的 `calibration.json`。`ROBOT_ID` 与标定包的 `robot_accid` 一致。显式提供的标定不完整时会报错，不会替换为虚拟参数。
 
 ```bash
 uv run --locked --extra camera tron2-gui --studio-sources \

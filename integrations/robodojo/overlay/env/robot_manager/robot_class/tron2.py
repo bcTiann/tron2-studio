@@ -1,6 +1,7 @@
 """Two named arms, one DACH_TRON2A articulation."""
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -14,7 +15,7 @@ ASSET = Path(ROBOTS_PATH) / "tron2"
 
 
 def camera(name, c):
-    # The measured transform already includes the optical centre offset.
+    # The optical transform already includes the optical centre offset.
     mount = np.asarray(c["T_parent_camera_cv"]) @ np.diag([1.0, -1.0, -1.0, 1.0])
     return dict(
         name=f"cam_{name}",
@@ -60,7 +61,8 @@ class Tron2Arm:
     @staticmethod
     def body_cameras():
         """All mounts belong to the shared articulation, independent of arm order."""
-        rig = json.loads((ASSET / "calibration.json").read_text())["cameras"]
+        virtual = os.environ.get("TRON2_GUI_SIM_CAMERAS")
+        rig = json.loads(virtual) if virtual else json.loads((ASSET / "calibration.json").read_text())["cameras"]
         return [camera(name, rig[name]) for name in ("head", "left_wrist", "right_wrist")]
 
 

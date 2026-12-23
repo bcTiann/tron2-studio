@@ -25,7 +25,7 @@ uv run --locked tron2-gui
 | 离线规划、扫描可达空间 | 只需上述安装，初次下载需要网络 |
 | 读取真机关节和夹爪反馈 | 可达的主控地址、完整设备编号，使用只读模式 |
 | 真机运动、三路 RGB-D 与点云 | 运动需要匹配的标定目录和标定包。相机还需要 camera 依赖和相机电脑 SSH 权限 |
-| 接入 Isaac Lab 仿真 | Linux GPU 主机、SSH、RoboDojo 环境与资产、相机依赖和匹配的标定。无需实体机器人 |
+| 接入 Isaac Lab 仿真 | Linux GPU 主机、SSH、RoboDojo 环境与资产、camera 依赖。自带三路虚拟相机，无需真机或标定包 |
 
 ![Tron2 GUI 的真机和仿真数据流，控制指令发给选中的来源，关节反馈与三路 RGB-D 返回工作空间](docs/connections.svg)
 
@@ -46,7 +46,14 @@ uv run --locked tron2-gui --studio-sources --read-only \
 
 ## 连接 Isaac Lab
 
-先在仿真主机按 [RoboDojo 安装说明](integrations/robodojo/README.md)配置运行环境、导入机器人模型并准备任务资产。桌面端按[仿真启动说明](docs/isaac.md)设置标定和 SSH 参数，然后在顶栏选择 **连接仿真 / Connect Isaac Lab**。
+先在仿真主机按 [RoboDojo 安装说明](integrations/robodojo/README.md)配置运行环境、导入机器人模型并准备任务资产。已有环境请更新远端 overlay。桌面端将示例主机名和路径换成自己的，运行以下命令。
+
+```bash
+uv run --locked --extra camera tron2-gui --studio-sources \
+  --isaac-host user@gpu-box --isaac-root /srv/RoboDojo-TRON2 --isaac-task stack_bowls
+```
+
+在顶栏选择 **连接仿真 / Connect Isaac Lab**。纯仿真自动使用头部和左右腕虚拟 RGB-D 相机，无需设备编号、主控包或相机标定文件。使用实测参数或同时配置真机时见[仿真相机说明](docs/isaac.md)。
 
 - 可切换叠碗、叠积木、挂杯子、推 T 形块、装箱和插试管，支持换布局与重置。
 - 默认手臂驱动使用显式 PD 与重力补偿，夹爪支持开度、速度和力度。接触和滑动由 PhysX 求解，不需要夹爪固件。

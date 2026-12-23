@@ -3,6 +3,14 @@ set -eo pipefail
 root=$PWD
 source "$root/../dojo-runtime/activate.sh"
 cd "$root"
+unset TRON2_GUI_SIM_CAMERAS
+if [[ -n "${virtual_rig:-}" ]]; then
+  if ! grep -q TRON2_GUI_SIM_CAMERAS env/robot_manager/robot_class/tron2.py; then
+    echo "Update the Tron2 GUI RoboDojo overlay for virtual cameras" >&2
+    exit 1
+  fi
+  export TRON2_GUI_SIM_CAMERAS="$virtual_rig"
+fi
 export PYTHONPATH="$root:$root/XPolicyLab" EVAL_NUM=1 PYTHONDONTWRITEBYTECODE=1
 unset JPY_PARENT_PID ISAAC_JUPYTER_KERNEL ISAAC_JUPYTER_PYTHON_PACKAGE
 # Concurrent launchers must not reserve the same GPU while Kit is still starting.

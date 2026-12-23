@@ -27,7 +27,14 @@ uv run --locked tron2-gui --studio-sources --read-only \
   --robot-host "$ROBOT_HOST" --robot-id "$ROBOT_ID"
 ```
 
-Hardware motion and Isaac sessions require a compatible calibration bundle and its referenced files. Device-specific calibrations are not distributed with the project. The [source guide](studio-sources.md) covers calibrated RGB-D, top views and profiles. [Isaac Lab](isaac.md) requires a separate Linux simulation environment, assets and calibration. Its default gripper model takes opening, speed and force settings and runs without firmware.
+For simulation only, prepare the [Linux GPU host and current overlay](../integrations/robodojo/README.md), then replace the SSH destination and remote path below. Select **Connect Isaac Lab**. The GUI sends the default head and wrist pinhole cameras to the worker. No device ID or calibration files are needed.
+
+```bash
+uv run --locked --extra camera tron2-gui --studio-sources \
+  --isaac-host user@gpu-box --isaac-root /srv/RoboDojo-TRON2 --isaac-task stack_bowls
+```
+
+Hardware motion and mixed robot/simulation sessions require a compatible calibration bundle and its referenced files. Device-specific calibrations are not distributed with the project. The [source guide](studio-sources.md) covers calibrated RGB-D, top views and profiles. [Isaac Lab](isaac.md) requires a separate Linux simulation environment, assets and SSH access. Its default gripper model takes opening, speed and force settings and runs without firmware.
 
 **Hardware motion is opt-in.** With motion enabled, some controls send commands immediately. The planner permits up to 6 cm of vertical finger overlap with the modeled table. Physical contact forces are unknown. Live point clouds, loose objects and payloads are outside automatic collision checking. Verify the scene, paths and emergency stop before operating hardware.
 
