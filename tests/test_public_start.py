@@ -14,7 +14,7 @@ from tron2_pose_studio.station.sources import Sources
 
 class PublicStart(TestCase):
     def options(self, *args):
-        with patch.object(sys, "argv", ["tron2-studio", *args]), patch(
+        with patch.object(sys, "argv", ["tron2-gui", *args]), patch(
             "tron2_pose_studio.cli.main", side_effect=parse_options
         ):
             return studio_main()

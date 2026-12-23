@@ -73,6 +73,39 @@ class BridgeTests(TestCase):
                 self.assertIn("task_name: $task/", script)
                 self.assertIn('--task_name "$task"', script)
 
+    def test_busy_gpu_exits_after_one_check(self):
+        import subprocess
+        from unittest.mock import patch
+
+        events = Queue()
+        sim = Isaac(Obj(isaac_host="sim", isaac_root="/lab"), None, lambda *args: events.put(args))
+        self.addCleanup(sim.close)
+        script = shlex.split(sim.command[-1])[2]
+        selection = script[script.index("candidates() {"):script.index("export CUDA_VISIBLE_DEVICES=")]
+        result = subprocess.run(
+            ["bash", "-c", """
+set -eo pipefail
+task=mock
+root=/unused
+size=1
+nvidia-smi() {
+  echo checked >&2
+  echo '0, 22000, 80, 2000'
+}
+""" + selection],
+            input=b"x", capture_output=True, timeout=3,
+        )
+        self.assertEqual(result.returncode, 75)
+        self.assertEqual(result.stderr.count(b"checked"), 1)
+        self.assertEqual(result.stdout, b"")
+        proc = Mock(stdout=BytesIO(), stdin=BytesIO(), returncode=result.returncode)
+        with patch("subprocess.Popen", return_value=proc) as launch_mock:
+            sim.worker.start()
+            self.assertEqual(events.get(timeout=3), ("_lost", 0))
+            launch_mock.assert_called_once()
+            self.assertTrue(sim.gpu_unavailable)
+            self.assertFalse(sim.request.is_set())
+
     def test_bad_frames(self):
         for sizes in ([1], [1] * 6, [-1] * 6, [2000001] * 6):
             header = json.dumps({"q": [0] * 16, "claws": [0, 0], "sizes": sizes}).encode()
@@ -664,7 +697,7 @@ class QuickTests(TestCase):
         self.assertIsNone(self.st.result)
         self.assertIsNone(self.st.auto_due)
         self.assertEqual(self.st.status, "adjusting")
-        self.st.survey.sync.assert_called_once_with(*self.st.task.return_value, True)
+        self.st.survey.sync.assert_called_once_with(*self.st.task.return_value, True, self.st.target.pyr)
         self.st.pool.submit.assert_not_called()
 
 
@@ -680,7 +713,7 @@ class IsaacPresetTests(TestCase):
         from tron2_pose_studio.reach.world import Scene, Task
         from tron2_pose_studio.station.dual import PairWorld
         from tron2_pose_studio.station.isaac import planning_start, preset_rows, stack_blocks_scene
-        from tron2_pose_studio.station.quick_poses import GOALS
+        from tron2_pose_studio.station.quick_poses import GOALS, SPREAD
 
         if not assets.CACHE.is_dir():
             self.skipTest("needs verified local TRON2 model")
@@ -690,6 +723,8 @@ class IsaacPresetTests(TestCase):
         scene = replace(scene, start=(*GOALS["prepare"], 0.96, 0.1), openings=(100, 100))
         for name in ("park", "prepare"):
             rows, method, duration = preset_rows(scene, name, CURRENT, 50, Event())
+            self.assertEqual(method, "ServoJ")
+            self.assertTrue(np.any(np.all(rows == SPREAD, axis=1)))
             world = PairWorld(Task(scene, limits=CURRENT))
             self.assertEqual(rows.shape[1], 14)
             self.assertTrue(world.check([scene.start[:14], *rows], 0.005), world.failure)

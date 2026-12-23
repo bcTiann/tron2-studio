@@ -1,4 +1,4 @@
-"""Fixed arm goals for Studio. Preserve head and grippers throughout the move."""
+"""Fixed arm goals for Tron2 GUI. Preserve head and grippers throughout the move."""
 
 from dataclasses import replace
 from itertools import pairwise
@@ -29,8 +29,6 @@ def choose_path(scene, name, cancel, include_table=True, *, limits=None, via=Non
     # Only the simulator supplies a custom target profile. The controller
     # decides whether to accept fixed hardware MoveJ targets.
     world = PairWorld(Task(scene, limits=limits or CURRENT), include_table=include_table)
-    if limits is not None:
-        require(world.within(GOALS[name]), "Outside profile")
     # A preset can leave an existing finger contact. Plan the rest with the
     # original desk at its real height, starting at the fully clear waypoint.
     lift = lift_path(world, start, scene.height)
@@ -39,34 +37,52 @@ def choose_path(scene, name, cancel, include_table=True, *, limits=None, via=Non
             raise ValueError("Cancelled")
         scene = replace(scene, start=(*lift[-1], *scene.start[14:]))
         world = PairWorld(Task(scene, limits=limits or CURRENT), include_table=include_table)
-    path = _from_clear(scene, world, name, cancel, include_table, via)
+    moves = _moves(scene, name, world.task.start)
+    require(moves, "Already at pose")
+    if limits is not None:
+        require(all(world.within(move.goal) for move in moves), "Outside profile")
+    path = _from_clear(scene, world, moves, cancel, include_table, via)
     return [*lift[:-1], *path], len(lift) - 1
 
 
-def _from_clear(scene, world, name, cancel, include_table, via):
-    start, goal = world.task.start, np.asarray(GOALS[name])
-    require(world.check_contacts(goal, goal, CHECK_STEP), "Goal collision: " + world.failure)
-    require(np.max(abs(goal - start)) > np.deg2rad(0.05), "Already at pose")
-    if world.check_contacts(start, goal, CHECK_STEP):
-        return [start, goal]
-    # Preserve intermediate poses whenever a straight move is obstructed.
-    candidates = [] if via is None else [[start, via, goal]]
+def _moves(scene, name, start):
+    """Use the same feedback-dependent stages as the original pendant."""
     ref = PREPARE_PATHS[OPENPI if name == "prepare" else PARK]
-    tcp = SimpleNamespace(left_pos=point(scene, "left", start, 0), right_pos=point(scene, "right", start, 0))
-    moves = ref.plan(start, tcp)
-    if moves:
-        candidates.append([start, *(m.goal for m in moves)])
-    if name == "prepare":
-        candidates.extend([[start, SPREAD, goal], [start, PARKED, SPREAD, goal]])
-    else:
-        candidates.extend(
-            [[start, PARKED, goal], [start, SPREAD, PARKED, goal], [start, READY, SPREAD, PARKED, goal]]
+    tcp = None
+    if ref.needs_tcp(start):
+        tcp = SimpleNamespace(
+            left_pos=point(scene, "left", start, 0), right_pos=point(scene, "right", start, 0)
         )
-    for path in candidates:
+    return ref.plan(start, tcp)
+
+
+def _from_clear(scene, world, moves, cancel, include_table, via):
+    path = [world.task.start]
+    # Only plan *between* prescribed stops. A clear shortcut to the final
+    # posture must never replace the retract or spread stage.
+    for move in moves:
         if cancel.is_set():
             raise ValueError("Cancelled")
-        if world.check_contacts(start, path[1], CHECK_STEP) and world.check(path[1:], CHECK_STEP):
-            return path
+        start, goal = path[-1], np.asarray(move.goal)
+        require(world.check_contacts(goal, goal, CHECK_STEP), "Goal collision: " + world.failure)
+        if world.check_contacts(start, goal, CHECK_STEP):
+            path.append(goal)
+        elif (
+            via is not None
+            and world.check_contacts(start, via, CHECK_STEP)
+            and world.check([via, goal], CHECK_STEP)
+        ):
+            path.extend([via, goal])
+        else:
+            path.extend(_detour(scene, world, start, goal, cancel, include_table)[1:])
+    return path
+
+
+def _detour(scene, world, start, goal, cancel, include_table):
+    if not np.array_equal(start, world.task.start):
+        scene = replace(scene, start=(*start, *scene.start[14:]))
+        world = PairWorld(Task(scene, limits=world.limits), include_table=include_table)
+    require(world.within(goal), "Outside profile")
     # OMPL needs an in-domain seed. When necessary, join the first
     # in-domain point on the approach before searching for a detour.
     prefix = []
@@ -78,8 +94,9 @@ def _from_clear(scene, world, name, cancel, include_table, via):
         world = PairWorld(Task(scene, limits=world.limits), include_table=include_table)
     paths, _, _, _ = search(world, [goal], BUDGETS, cancel=cancel)
     require(paths, "No clear path found")
-    require(world.check(paths[0][0], CHECK_STEP), "Path collision")
-    return [*prefix, *paths[0][0]]
+    segment = [world.task.start, *paths[0][0][1:-1], goal]
+    require(world.check(segment, CHECK_STEP), "Path collision")
+    return [*prefix, *segment]
 
 
 def preset_plan(scene, name, percent, offset, cancel, include_table=True):
@@ -112,20 +129,49 @@ def preset_plan(scene, name, percent, offset, cancel, include_table=True):
     }
 
 
-def prepare_preset(plan, scene, pose):
-    path = np.array(plan["waypoints"])
+def checked_preset(plan, scene):
+    """Reject a stale shortcut even when it would dispatch as a single MoveJ."""
+    path = np.array(plan["waypoints"], dtype=float)
     require(
         path.ndim == 2 and path.shape[1] == 14 and len(path) >= 2 and np.isfinite(path).all(),
         "Invalid preset path",
     )
     require(np.allclose(path[-1], GOALS[plan["name"]], atol=1e-7, rtol=0), "Preset goal changed")
+    require(np.allclose(path[0], plan["q"][:14], atol=1e-8, rtol=0), "Preset start changed")
+    lifts = plan.get("lift_segments", 0)
+    require(0 <= lifts < len(path) - 1, "Invalid lift")
+    moves = _moves(scene, plan["name"], path[lifts])
+    require(moves, "Already at pose")
+    remaining = iter(path[lifts + 1:])
+    for move in moves:
+        require(
+            any(np.allclose(q, move.goal, atol=1e-8, rtol=0) for q in remaining),
+            "Missing preset stage: " + move.label,
+        )
+    return path
+
+
+def preset_samples(route):
+    """Sample each stop-to-stop segment at 300 Hz, including every knot exactly once."""
+    require(0 < route.duration <= 600, "Expected a trajectory up to 600 seconds")
+    knots = route.times
+    counts = np.ceil(np.diff(knots) * HZ).astype(int)
+    indices = np.r_[0, np.cumsum(counts)]
+    parts = [np.linspace(a, b, n, endpoint=False) for (a, b), n in zip(pairwise(knots), counts)]
+    times = np.concatenate([*parts, knots[-1:]])
+    rows = route.sample(times)[0]
+    rows[indices] = route.vertices
+    return times, rows
+
+
+def prepare_preset(plan, scene, pose):
+    path = checked_preset(plan, scene)
     require(np.max(abs(np.subtract(pose.q, plan["q"]))) <= START_RAD, "Start changed. Replan.")
     path[0] = pose.q[:14]
     actual = replace(scene, start=pose.q, openings=pose.claws)
     world = PairWorld(Task(actual, limits=CURRENT), include_table=plan["include_table"])
     route = parameterize(path)[0].scaled(plan["percent"])
-    times = grid(route.duration)
-    q = route.sample(times)[0]
+    times, q = preset_samples(route)
     # Recheck the actual commanded interpolation. Only a planned vertical
     # exit may start in contact. The original first preset leg can enter
     # the planning profile from measured joints outside its envelope.

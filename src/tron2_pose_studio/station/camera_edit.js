@@ -45,7 +45,11 @@ const videoEditor = (() => {
     command(modes,key,text,()=>{cancelProfile();toggle("projection",key)});
   }
   for(const [key,text] of [["current","当前夹爪|Current"],["target","目标夹爪|Target"]]){
-    command(centers,key,text,()=>{cancelProfile();toggle("follow",key==="current")});
+    command(centers,key,text,()=>{
+      cancelProfile();
+      if(mode()==="top")locateHand(key);
+      toggle("follow",key==="current");
+    });
   }
   const info=el(profile,"div","profileInfo");
   const values=el(info,"div","profileValues");
@@ -77,17 +81,64 @@ const videoEditor = (() => {
     const wrap=el(grid,"div","slice-"+key);
     const bar=el(wrap,"div","bar-"+key);
     const label=index?"横向|Across":"纵向|Along";
-    command(bar,key,label,()=>toggle("focus",pref.focus===key?"":key));
+    command(bar,key,label,()=>mode()==="top"?zoomMap(0):toggle("focus",pref.focus===key?"":key));
     const tip=el(bar,"span","tick-"+key);
     const canvas=el(wrap,"canvas",index?"profileCross":"profilePlot");
     return {wrap,canvas,key,tip,index};
   });
+  // Fit the table or pin a base-frame XY. Editing a pose never moves the map.
+  let mapCenter=null, mapZoom=1, overhead=false, locateMeasured=false;
+  function locateHand(key){
+    locateMeasured=key==="current";
+    if(!locateMeasured)mapCenter=state.cameraEdit.point.slice(0,2);
+    else pending=true;
+  }
+  function mapView(w,h,yaw,area){
+    // The real hardware collision plane can extend metres beyond the cameras.
+    // Fit the reachable region there, or the complete finite task table.
+    const [x,y,l,b,a]=area??[.55,0,1.1,1.4,0];
+    const finite=l!==2 || b!==4;
+    const center=mapCenter??(finite?[x,y]:[.55,0]);
+    const c=Math.abs(Math.cos(yaw-a)),s=Math.abs(Math.sin(yaw-a));
+    const length=finite?l:1.1,width=finite?b:1.4;
+    const scale=.96*mapZoom*Math.min(w/(length*c+width*s),h/(length*s+width*c));
+    // At overview, avoid allocating a texture much larger than the display.
+    // Zooming in automatically restores the 1 mm raster.
+    const pitch=Math.max(1,1000/(scale*Math.max(2,devicePixelRatio)));
+    return {center,scale,pitch,w:2*Math.ceil(w*500/(scale*pitch)),h:2*Math.ceil(h*500/(scale*pitch))};
+  }
+  function offsetCenter(view,dx,dy){
+    const {center,scale,u,v}=view;
+    return [center[0]-(u*dx+v*dy)/scale,center[1]-(v*dx-u*dy)/scale];
+  }
+  function mapControls(){
+    controls.scale.textContent=Number(mapZoom.toFixed(2))+"×";
+    controls.out.disabled=mapZoom<=.25;controls.in.disabled=mapZoom>=24;
+  }
+  function zoomMap(factor,x=0,y=0){
+    if(profileDrag||pan)return;
+    const view=slices[0].view;
+    locateMeasured=false;
+    if(!factor){mapZoom=1;mapCenter=null}
+    else{
+      const z=Math.max(.25,Math.min(24,mapZoom*factor));
+      if(view?.top && (x||y)){
+        // Trackpad events may arrive more often than animation frames.
+        const {clientWidth:w,clientHeight:h}=slices[0].canvas;
+        const map=mapView(w,h,view.pose.yaw,state.cameraEdit.workArea);
+        mapCenter=offsetCenter({...view,...map},x*(mapZoom/z-1),y*(mapZoom/z-1));
+      }
+      mapZoom=z;
+    }
+    mapControls();queue();
+  }
   const zooms=[1,1.5,2,3];
   if(!zooms.includes(pref.zoom))pref.zoom=1;
   if(!["long","across"].includes(pref.focus))pref.focus="";
   if(!Number.isFinite(pref.fraction))pref.fraction=.35;
   for(const [key,text,by] of [["out","−",-1],["scale","1×",0],["in","+",1]]){
-    const b=command(axes,key,text,()=>toggle("zoom",by?zooms[zooms.indexOf(pref.zoom)+by]:1));
+    const b=command(axes,key,text,()=>mode()==="top" ? zoomMap(by?1.5**by:0)
+      : toggle("zoom",by?zooms[zooms.indexOf(pref.zoom)+by]:1));
     b.title=by===0?"恢复比例 · Reset scale":by<0?"缩小 · Zoom out":"放大 · Zoom in";
   }
   let resizing=null,profileDrag=null;
@@ -99,6 +150,11 @@ const videoEditor = (() => {
     document.body.style.setProperty("--slices",Math.round(height)+"px");
   }
   function showProfiles(live){
+    const wantTop=!!(live && pref.open && mode()==="top");
+    if(!wantTop)locateMeasured=false;
+    if(wantTop!==overhead){
+      overhead=wantTop;send("view",["overhead",wantTop]);
+    }
     profile.hidden = !live;
     host.classList.toggle("hasProfiles",live);
     if(!live)return;
@@ -124,20 +180,24 @@ const videoEditor = (() => {
     controls.current.setAttribute("aria-pressed",String(follow));
     controls.target.setAttribute("aria-pressed",String(!follow));
     profile.classList.toggle("topView",topView);
-    const axisTitle=topView?"头部相机同向|Head-aligned":"纵向|Along";
+    const axisTitle=topView?"全景|Fit table":"纵向|Along";
     if(controls.long.dataset.title!==axisTitle){
       setBi(controls.long,axisTitle); controls.long.dataset.title=axisTitle;
     }
-    controls.long.disabled=topView;
-    controls.scale.textContent=pref.zoom+"×";
-    controls.out.disabled=pref.zoom===1;controls.in.disabled=pref.zoom===3;
+    controls.long.disabled=false;
+    if(topView)mapControls();
+    else{
+      controls.scale.textContent=pref.zoom+"×";
+      controls.out.disabled=pref.zoom===1;controls.in.disabled=pref.zoom===3;
+    }
+    controls.scale.title=topView?"全景适配 · Fit workspace":"恢复比例 · Reset scale";
     for(const {wrap,key,canvas} of slices){
-      canvas.title=(topView?"拖黄圈平移，保持高度 · Drag target at fixed height":
-        "拖黄圈水平移动或升降 · Drag target sideways or vertically")+" · Shift 单轴 / Lock axis";
+      canvas.title=(topView?"拖黄色夹爪移动目标，拖空白平移，滚轮缩放，双击复位 · Drag yellow gripper or pan background, scroll to zoom, double-click to fit":
+        "拖黄色夹爪水平移动或升降 · Drag target sideways or vertically")+" · Shift 单轴 / Lock axis";
       wrap.hidden=topView ? key==="across" : !!pref.focus&&pref.focus!==key;
-      const solo=pref.focus===key;
+      const solo=!topView && pref.focus===key;
       controls[key].setAttribute("aria-pressed",String(solo));
-      controls[key].title=solo?"双图 · Show both":"单图放大 · Expand";
+      controls[key].title=topView?"恢复全景，头部相机同向 · Fit table, head-aligned":solo?"双图 · Show both":"单图放大 · Expand";
     }
   }
   split.onpointerdown=e=>{
@@ -163,7 +223,30 @@ const videoEditor = (() => {
     const across=top?up:0;
     return {right,up,delta:[(right*u-across*v)/1000,(right*v+across*u)/1000,top?0:up/1000]};
   }
+  // Use the exact silhouettes and guide segments from the last paint.
+  // Each jaw is convex. Leave the gap between the jaws available for panning.
+  function onTarget(view,x,y){
+    if(Math.hypot(x-view.handle[0],y-view.handle[1])<=24)return true;
+    return view.shapes?.some(poly=>{
+      let positive=false,negative=false;
+      for(let i=0;i<poly.length;i++){
+        const [a,b]=poly[i],[c,d]=poly[(i+1)%poly.length];
+        const dx=c-a,dy=d-b,cross=(x-a)*dy-(y-b)*dx;
+        if(cross>0)positive=true;
+        if(cross<0)negative=true;
+        const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));
+        if(Math.hypot(x-a-t*dx,y-b-t*dy)<=10)return true;
+      }
+      return poly.length>=3 && positive!==negative;
+    })??false;
+  }
+  let pan=null;
   function cancelProfile(){
+    if(pan){
+      const {plot,id}=pan;
+      pan=null;plot.style.cursor="";
+      if(plot.hasPointerCapture(id))plot.releasePointerCapture(id);
+    }
     if(!profileDrag)return;
     const {plot,id}=profileDrag;
     profileDrag=null;ghost=null;
@@ -180,30 +263,64 @@ const videoEditor = (() => {
   }
   for(const slice of slices){
     const plot=slice.canvas;
-    const hit=e=>{
-      const view=slice.view;
-      return view && editing() && !drag && !ghost?.pending &&
-        view.revision===state.revision && view.mode===mode() && view.follow===following() &&
-        Math.hypot(e.offsetX-view.handle[0],e.offsetY-view.handle[1])<=24;
+    // Match the same CSS pixel coordinates used by the drag delta at every DPR.
+    const local=e=>{
+      const rect=plot.getBoundingClientRect();
+      return [e.clientX-rect.left,e.clientY-rect.top];
+    };
+    const over=e=>slice.view && onTarget(slice.view,...local(e));
+    const hit=e=>over(e) && editing() && !drag && !ghost?.pending &&
+      slice.view.revision===state.revision && slice.view.mode===mode() && slice.view.follow===following();
+    plot.onwheel=e=>{
+      if(!slice.view?.top || mode()!=="top")return;
+      e.preventDefault();e.stopPropagation();
+      const delta=e.deltaY*(e.deltaMode?18:1)*(e.ctrlKey?5:1);
+      const [x,y]=local(e);
+      zoomMap(Math.exp(-Math.max(-1,Math.min(1,delta*.002))),x-plot.clientWidth/2,y-plot.clientHeight/2);
+    };
+    plot.ondblclick=e=>{
+      if(mode()==="top" && !over(e))zoomMap(0);
     };
     plot.onpointerdown=e=>{
-      if(profileDrag||e.button!==0||!hit(e))return;
+      if(profileDrag)return;
+      if(slice.view?.top && slice.view.center && mode()==="top" && !pan &&
+          (e.button===1 || (e.button===0 && !over(e)))){
+        e.preventDefault();
+        locateMeasured=false;
+        pan={plot,id:e.pointerId,view:slice.view,x:e.clientX,y:e.clientY};
+        plot.setPointerCapture(e.pointerId);plot.style.cursor="grabbing";return;
+      }
+      if(pan||e.button!==0||!hit(e))return;
       e.preventDefault();
       profileDrag={id:e.pointerId,plot,x:e.clientX,y:e.clientY,target:state.cameraEdit,
         side:state.side,revision:state.revision,view:slice.view};
       plot.setPointerCapture(e.pointerId);
-      plot.style.cursor="grabbing";
+      plot.style.cursor="grabbing";queue();
     };
     plot.onpointermove=e=>{
+      if(pan?.plot===plot && pan.id===e.pointerId){
+        mapCenter=offsetCenter(pan.view,e.clientX-pan.x,e.clientY-pan.y);
+        queue();return;
+      }
       const d=profileDrag;
-      if(!d){plot.style.cursor=hit(e)?"grab":"";return}
+      if(!d){
+        const cursor=hit(e)?"grab":slice.view?.top?"move":"";
+        if(cursor!==plot.style.cursor){plot.style.cursor=cursor;queue()}
+        return;
+      }
       if(e.pointerId!==d.id||plot!==d.plot)return;
       d.move=profileMove(d.view,e.clientX-d.x,e.clientY-d.y,e.shiftKey);
       const {delta}=d.move,t=d.target;
       ghost={...t,tcp:add(t.tcp,delta),point:add(t.point,delta)};
       queue();
     };
+    plot.onpointerleave=()=>{
+      if(!profileDrag && !pan){plot.style.cursor="";queue()}
+    };
     plot.onpointerup=e=>{
+      if(pan?.plot===plot && pan.id===e.pointerId){
+        plot.onpointermove(e);pan=null;plot.style.cursor="";return;
+      }
       const d=profileDrag;
       if(!d||e.pointerId!==d.id||plot!==d.plot)return;
       plot.onpointermove(e);
@@ -215,6 +332,7 @@ const videoEditor = (() => {
       }
     };
     plot.onpointercancel=plot.onlostpointercapture=e=>{
+      if(pan?.plot===plot && pan.id===e.pointerId){pan=null;plot.style.cursor=""}
       if(profileDrag?.plot===plot && profileDrag.id===e.pointerId)cancelProfile();
     };
   }
@@ -266,14 +384,13 @@ const videoEditor = (() => {
     const photo=get("tile"+active).querySelector(".photo"), cam=optics[active];
     const bar=bottom.offsetHeight;
     main.style.setProperty("--cam-bottom",bar+"px");
-    // Keep the same image coordinates when an asynchronous plan adds its timeline.
     const space=Math.max(1,stage.clientHeight-top.offsetHeight-bar-67);
     const ratio=cam?cam.w/cam.h:4/3, width=Math.min(stage.clientWidth,space*ratio);
     Object.assign(photo.style,{width:width+"px",height:width/ratio+"px",
       left:(stage.clientWidth-width)/2+"px",top:top.offsetHeight+(space-width/ratio)/2+"px"});
   }
   const observer=new ResizeObserver(()=>{if(!profile.hidden)layoutProfiles();size();queue()});
-  for(const item of [slot,stage,top,bottom,get("timeline"),feedRail,...slices.map(s=>s.canvas)])observer.observe(item);
+  for(const item of [slot,stage,top,bottom,feedRail,...slices.map(s=>s.canvas)])observer.observe(item);
   lifecycle.signal.addEventListener("abort",()=>{observer.disconnect();clearTimeout(timer);cancelAnimationFrame(frameId)});
   function sync(){
     if(!state)return;
@@ -489,6 +606,7 @@ const videoEditor = (() => {
     return {jaws,hub,wrist:add(hub,mul(axis,-.035))};
   }
   function drawTool(g,c,pixel,t,groups,labels,ratio=1,section=false){
+    const shapes=section?[]:null;
     const guide=groups.guide,p=pixel(t.point),ink="#111a2a",metal="#dbeaff";
     const width=Math.max(1,Math.min(3,ratio));
     g.save();g.lineCap="round";g.lineJoin="round";
@@ -507,6 +625,7 @@ const videoEditor = (() => {
       const poly=hull(group.pts.map(pixel).filter(v=>v[2]>.01));
       if(!poly.length)continue;
       if(group.jaw){
+        shapes?.push(poly);
         g.beginPath();for(const q of poly)g.lineTo(q[0],q[1]);g.closePath();
         g.fillStyle="#ffd84a24";g.fill();
       }
@@ -520,6 +639,7 @@ const videoEditor = (() => {
       const hub=pixel(guide.hub),back=pixel(guide.wrist);
       if(back[2]>.01&&hub[2]>.01){
         const roots=guide.jaws.map(j=>pixel(j.root));
+        shapes?.push(roots,[back,hub]);
         stroke(roots[0],roots[1],metal,2.6);
         stroke(back,hub,metal,3.5);
         const dx=p[0]-back[0],dy=p[1]-back[1],len=Math.hypot(dx,dy)/width;
@@ -527,6 +647,7 @@ const videoEditor = (() => {
           const a=Math.atan2(dy,dx);
           const mid=add(back,mul(sub(p,back),.66));
           const stem=add(back,mul(sub(p,back),.25));
+          shapes?.push([stem,mid]);
           stroke(stem,mid,gold,2.5);
           for(const sign of [-1,1]){
             const pt=[mid[0]-width*10*Math.cos(a+.55*sign),mid[1]-width*10*Math.sin(a+.55*sign),mid[2]];
@@ -557,6 +678,7 @@ const videoEditor = (() => {
     disk(g,p[0],p[1],7*width,ink);disk(g,p[0],p[1],5.7*width,gold);
     disk(g,p[0],p[1],2.4*width,ink);
     g.restore();
+    return shapes;
   }
   function paint(name,c,t,groups){
     const canvas=layers[name],big=name===active;
@@ -639,7 +761,7 @@ const videoEditor = (() => {
   URL.revokeObjectURL(url);
   lifecycle.signal.addEventListener("abort",()=>worker.terminate(),{once:true});
   let epoch=0,revision=0,busy=false,requested="",packet=null,pending=false,sectionData=null;
-  let actual={},visibility={},visibleSerial=-1;
+  let lastBox="",actual={},visibility={},visibleSerial=-1;
   // The camera's local X axis points to image right in base coordinates.
   // Project onto the table, retaining a metric, right-handed overhead view.
   function headRightYaw(t,previous){
@@ -647,7 +769,7 @@ const videoEditor = (() => {
   }
   let topYaw=-Math.PI/2; // Base +X up, -Y right until the first head frame.
   function clearVolume(){
-    topYaw=-Math.PI/2;
+    topYaw=-Math.PI/2;mapCenter=null;mapZoom=1;pan=null;locateMeasured=false;
     epoch++;revision++;requested="";
     sectionData=packet=null;actual={};visibility={};visibleSerial=-1;
     pending=false;
@@ -667,15 +789,21 @@ const videoEditor = (() => {
     pose.side=state.side;pose.follow=following();pose.table=t.height;
     pose.eyes=pref.eyes;pose.rgb=pref.rgb;
     pose.maxCm=pose.mode==="top" && pref.maxCm<=80 ? pref.maxCm : null;
+    if(pose.mode==="top"){
+      const canvas=slices[0].canvas;
+      pose.viewport=mapView(canvas.clientWidth||1,canvas.clientHeight||1,pose.yaw,t.workArea);
+      const box=JSON.stringify(pose.viewport);
+      if(box!==lastBox){lastBox=box;pending=true}
+    }
     const targetAxes=pose.mode!=="top" && !pose.follow;
     const k=[pose.mode,pose.side,pose.follow,pose.table,pref.mm,
-      ...(pose.follow?[]:pose.center),targetAxes?pose.yaw:null].join(",");
+      ...(targetAxes?pose.center:[]),targetAxes?pose.yaw:null].join(",");
     if(k!==requested){revision++;requested=k;pending=true}
     if(busy||(!packet&&!pending))return;
     busy=true;pending=false;
     // Keep the existing raster alive when starting a drag in "Current" mode.
     // The worker should use the exact center and axes captured on pointerdown.
-    if(profileDrag)pose.follow=false;
+    if(profileDrag && pose.mode!=="top")pose.follow=false;
     worker.postMessage({...pose,packet,epoch,revision},packet?[packet]:[]);
     packet=null;
   }
@@ -687,7 +815,13 @@ const videoEditor = (() => {
     if(epoch===data.epoch){
       if(data.jaws)actual=data.jaws;
       if(data.depth){visibility=data.depth;visibleSerial=data.serial}
-      if(revision===data.revision)sectionData=data;
+      if(revision===data.revision){
+        sectionData=data;
+        if(locateMeasured && mode()==="top" && following() && data.pose && data.planes?.length){
+          mapCenter=data.pose.center.slice(0,2);
+          locateMeasured=false;
+        }
+      }
       queue();
     }
     requestCut(ghost||state?.cameraEdit);
@@ -752,11 +886,12 @@ const videoEditor = (() => {
     if(!plane)return 0;
     const raster=slice.raster??=document.createElement("canvas");
     if(slice.lastPlane!==plane){
-      raster.width=plane.w;raster.height=plane.h;
+      if(raster.width!==plane.w)raster.width=plane.w;
+      if(raster.height!==plane.h)raster.height=plane.h;
       raster.getContext("2d").putImageData(new ImageData(plane.pixels,plane.w,plane.h),0,0);
       slice.lastPlane=plane;
     }
-    const px=scale/1000;
+    const px=scale*plane.pitch/1000;
     g.drawImage(raster,cx-plane.w*px/2,baseY-plane.hi*px,plane.w*px,plane.h*px);
     return plane.count;
   }
@@ -781,18 +916,22 @@ const videoEditor = (() => {
     }
     const {center:p,yaw}=pose;
     const angle=yaw+index*Math.PI/2,u=Math.cos(angle),v=Math.sin(angle);
+    const map=topView && mapView(w,h,yaw,t.workArea);
     const {cx,cy,scale}=topView?
-      {cx:w/2,cy:h/2,scale:Math.min(w,h)/.32*pref.zoom}:profileView(w,h,p[2]-t.height,pref.zoom);
-    const xy=q=>[cx+scale*((q[0]-p[0])*u+(q[1]-p[1])*v),
-      cy-scale*(topView?(q[1]-p[1])*u-(q[0]-p[0])*v:q[2]-p[2]),1];
-    slice.view={pose,scale,u,v,follow,top:topView,mode:mode(),revision:state.revision,handle:xy(t.point)};
+      {cx:w/2,cy:h/2,scale:map.scale}:profileView(w,h,p[2]-t.height,pref.zoom);
+    const origin=topView?map.center:p;
+    const xy=q=>[cx+scale*((q[0]-origin[0])*u+(q[1]-origin[1])*v),
+      cy-scale*(topView?(q[1]-origin[1])*u-(q[0]-origin[0])*v:q[2]-p[2]),1];
+    slice.view={pose,center:origin,scale,u,v,follow,top:topView,mode:mode(),revision:state.revision,handle:xy(t.point)};
+    const [ax,ay]=xy(topView && !follow?t.point:p);
     const desk=cy+scale*(p[2]-t.height);
-    const step=scale>3100 ? .01 : scale>1550 ? .02 : .05;
+    const step=scale>3100 ? .01 : scale>1550 ? .02 : scale>475 ? .05 : scale>190 ? .1 : .25;
     const text=Math.round(step*100)+" cm / 格 · div";
     if(tip.textContent!==text)tip.textContent=text;
     g.fillStyle="#8f9fb52a";
-    for(let x=cx%(step*scale);x<w;x+=step*scale)g.fillRect(x,0,1,h);
-    for(let y=cy%(step*scale);y<h;y+=step*scale)g.fillRect(0,y,w,1);
+    const [gx,gy]=topView?xy([0,0,0]):[ax,ay];
+    for(let x=gx%(step*scale);x<w;x+=step*scale)g.fillRect(x,0,1,h);
+    for(let y=gy%(step*scale);y<h;y+=step*scale)g.fillRect(0,y,w,1);
     if(!topView){
       g.fillStyle="#91abc318";g.fillRect(0,desk,w,Math.max(0,h-desk));
       g.fillStyle="#91abc3";g.font="11px system-ui";g.fillRect(0,desk,w,1.4);
@@ -800,10 +939,14 @@ const videoEditor = (() => {
     }
     let n=0,total=0;
     if(mode()==="slice")({n,total}=scatter(g,index,cx,scale,p,xy,w,h,u,v));
-    else if(refPose())n=drawPlane(g,slice,sectionData.planes[index],cx,topView?cy:cy+p[2]*scale,scale);
+    else if(refPose()){
+      const plane=sectionData.planes[index];
+      const [left,base]=topView?xy(plane.origin):[cx,cy+p[2]*scale];
+      n=drawPlane(g,slice,plane,left,base,scale);
+    }
     g.save();g.strokeStyle=follow?"#ffffff91":"#ffda6099";g.setLineDash([4,4]);
-    g.beginPath();g.moveTo(cx,topView?0:cy);g.lineTo(cx,topView?h:desk);
-    if(topView){g.moveTo(0,cy);g.lineTo(w,cy)}
+    g.beginPath();g.moveTo(ax,topView?0:cy);g.lineTo(ax,topView?h:desk);
+    if(topView){g.moveTo(0,ay);g.lineTo(w,ay)}
     g.stroke();g.restore();
     drawActual(g,xy);
     const anchor=t.anchor&&t.anchor.kind!=="plane"?t.anchor.point:null;
@@ -811,9 +954,9 @@ const videoEditor = (() => {
       const [x,y]=xy(anchor);disk(g,x,y,3,"#fff");
       g.setLineDash([3,4]);g.strokeStyle="#ffffff85";g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.stroke();g.setLineDash([]);
     }
-    drawTool(g,{},xy,t,groups,false,1,true);
+    slice.view.shapes=drawTool(g,{},xy,t,groups,false,1,true);
     if(follow){
-      g.beginPath();g.arc(cx,cy,8,0,Math.PI*2);
+      g.beginPath();g.arc(ax,ay,8,0,Math.PI*2);
       g.lineWidth=1.5;g.strokeStyle="#fff";g.stroke();
     }
     g.font="11px system-ui";
@@ -821,6 +964,11 @@ const videoEditor = (() => {
       const hint=state.vision.fused && !pref.eyes ? "请选择相机 · Select a camera" : total ? (pref.zoom>1 ? "切片在视野外 · Reset to 1×" : "切片在视野外 · Outside view")
         : state.vision.fused && sectionData?.revision!==revision ? "更新中 · Updating" : "无可见深度点 · No samples";
       g.fillStyle="#91abc3";g.fillText(hint,8,17);
+    }
+    if(profileDrag?.plot===plot || plot.style.cursor==="grab"){
+      const [x,y]=slice.view.handle;
+      g.beginPath();g.arc(x,y,12,0,Math.PI*2);
+      g.lineWidth=2;g.strokeStyle=gold;g.stroke();
     }
     if(profileDrag?.plot===plot && profileDrag.move){
       const {right,up}=profileDrag.move;
@@ -887,7 +1035,7 @@ const videoEditor = (() => {
     queue();
   }
   function shortcut(e){
-    if(profileDrag && e.key==="Escape"){cancelProfile();return true}
+    if((pan||profileDrag) && e.key==="Escape"){cancelProfile();return true}
     if(!state||!editing()||e.target.closest("input,textarea,select,[contenteditable=true]")||host.querySelector("dialog[open]"))return false;
     if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z"){
       const k=e.shiftKey?"redo":"undo";

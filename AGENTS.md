@@ -1,6 +1,6 @@
-# TRON2 Studio development
+# Tron2 GUI development
 
-Use the repository's Python 3.12 environment. See [README](README.md) for the offline smoke test, Python and Node suites, gripper regression and build. The default Studio command runs without a robot. Keep device operations separate from tests.
+Use the repository's Python 3.12 environment. See [README](README.md) for the offline smoke test, Python and Node suites, gripper regression and build. The default Tron2 GUI command runs without a robot. Keep device operations separate from tests.
 
 - `src/tron2_pose_studio/station` contains the browser workspace and source adapters. `reach` contains planning and collision code.
 - Use the shared gripper definition in `integrations/robodojo/overlay` for simulation changes. Keep hardware SDK commands independent of the simulator.

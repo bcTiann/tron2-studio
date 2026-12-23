@@ -3,9 +3,9 @@ requires = ["uv_build>=0.12.24,<0.14"]
 build-backend = "uv_build"
 
 [project]
-name = "tron2-studio"
+name = "tron2-gui"
 version = "0.2.0"
-description = "Local TRON2A workspace for reachability, motion planning, teaching and RGB-D inspection"
+description = "Tron2 GUI for dual-arm planning, robot control, RGB-D and Isaac Lab"
 authors = [{ name = "bcTiann" }]
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
@@ -31,15 +31,15 @@ camera = [
 ]
 
 [project.urls]
-Repository = "https://github.com/bcTiann/tron2-studio"
-Issues = "https://github.com/bcTiann/tron2-studio/issues"
-Releases = "https://github.com/bcTiann/tron2-studio/releases"
+Repository = "https://github.com/bcTiann/tron2-gui"
+Issues = "https://github.com/bcTiann/tron2-gui/issues"
+Releases = "https://github.com/bcTiann/tron2-gui/releases"
 
 [tool.ruff]
 line-length = 110
 
 [project.scripts]
-tron2-studio = "tron2_pose_studio.cli:studio_main"
+tron2-gui = "tron2_pose_studio.cli:studio_main"
 tron2-classic = "tron2_pose_studio.cli:main"
 
 [tool.uv.build-backend]

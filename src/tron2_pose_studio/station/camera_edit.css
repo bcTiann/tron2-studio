@@ -32,8 +32,7 @@
 body:has(#studio.videoMain) #root {left:var(--slot-x)!important;top:var(--slot-y)!important;width:var(--slot-w)!important;height:var(--slot-h)!important;pointer-events:none!important;overflow:hidden;border-radius:8px}
 #studio.videoMain #feedRail{background:transparent;box-shadow:inset 0 0 0 8px var(--panel)}
 #studio.videoMain #feedRail .tile,#studio.videoMain #viserSelect .line {background:var(--panel)}
-#studio.videoMain main > :not(.optics,#cameraStage,#timeline,#curves,#timing,#program):not(dialog){display:none!important}
-#studio.videoMain main #timeline {z-index:4;bottom:var(--cam-bottom,60px)}
+#studio.videoMain main > :not(.optics,#cameraStage,#curves,#timing,#program):not(dialog){display:none!important}
 #studio.videoMain main :is(#curves,#timing){z-index:6}
 #studio #camStatus{position:absolute;transform:translateX(-50%);padding:4px 8px;background:var(--glass);border:1px solid var(--line);border-radius:8px;pointer-events:auto;max-width:190px;font-size:11px}
 #studio #camStatus::before{content:"";background:currentColor;width:7px;height:7px;display:inline-block;border-radius:50%;margin-right:6px}
@@ -133,7 +132,7 @@ body:has(#studio.hasProfiles:not(.videoMain)) #root {
 #studio #profileInfo #sliceKey .bi{display:block}
 #studio #heightKey{display:flex;align-items:center;gap:5px;font-size:10px;white-space:nowrap;color:var(--dim)}
 #studio #heightKey i{width:45px;height:6px;border-radius:3px;background:linear-gradient(90deg,#36ddb2,#60bfdb,#9e9fff)}
-#studio #profilePane.topView #cam-long{opacity:1;cursor:default}
+#studio #profilePane.topView #cam-long{opacity:1;cursor:pointer;color:var(--accent)}
 #studio #profilePane.topView #cam-long::after{display:none}
 #studio #profilePane.topView #cam-long .bi{white-space:nowrap}
 #studio #profileGrid>div>div{height:24px;flex:none}

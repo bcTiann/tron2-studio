@@ -1,4 +1,4 @@
-"""One SSH session per Studio process. No network listener."""
+"""One SSH session per Tron2 GUI process. No network listener."""
 
 import json
 import socket

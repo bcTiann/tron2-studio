@@ -1,4 +1,4 @@
-"""Offline TRON2 Studio regression checks. No hardware requests."""
+"""Offline Tron2 GUI regression checks. No hardware requests."""
 
 import os
 from contextlib import redirect_stderr
@@ -168,6 +168,43 @@ class StationModelTests(TestCase):
 
 @skipUnless(find_spec("ruckig") and find_spec("ompl") and assets.CACHE.is_dir(), "Requires model and reach")
 class QuickPoseTests(TestCase):
+    def test_clear_shortcut_cannot_replace_pendant_stages(self):
+        from threading import Event
+        from unittest.mock import patch
+
+        from tron2_pose_studio.presets import Pose
+        from tron2_pose_studio.station.dual import PairWorld
+        from tron2_pose_studio.station.quick_poses import GOALS, SPREAD, prepare_preset, preset_plan
+        from tron2_pose_studio.station.web_motion import PathJob
+
+        args = parse_options(["--studio", "--offline", "--model-dir", str(assets.CACHE)])
+        cal, _, _ = models(args)
+        base = replace(Scene.load(args.collision_xml, cal), edge=0.71, openings=(94, 94))
+        for name, other in (("park", "prepare"), ("prepare", "park")):
+            scene = replace(base, start=(*GOALS[other], 0.25, 0.06))
+            pose = Pose(scene.start, scene.openings)
+            world = PairWorld(Task(scene, limits=CURRENT))
+            self.assertTrue(world.check_contacts(scene.start[:14], GOALS[name], 0.005))
+            plan, details = preset_plan(scene, name, 50, 42, Event())
+            self.assertEqual(details["segments"], 2)
+            self.assertEqual(PathJob(plan, scene, details["seconds"]).method, "ServoJ")
+            np.testing.assert_array_equal(plan["waypoints"][1], SPREAD)
+            rows, _ = prepare_preset(plan, scene, pose)
+            self.assertTrue(np.any(np.all(rows[:, :14] == SPREAD, axis=1)))
+            shortcut = dict(plan, waypoints=plan["waypoints"][::2])
+            with self.assertRaisesRegex(ValueError, "Missing preset stage"):
+                PathJob(shortcut, scene, None).direct_target(pose)
+            with self.assertRaisesRegex(ValueError, "Missing preset stage"):
+                prepare_preset(shortcut, scene, pose)
+            with patch.object(
+                PairWorld, "check_contacts", side_effect=lambda a, b, step: not np.array_equal(b, SPREAD)
+            ):
+                with self.assertRaisesRegex(ValueError, "Goal collision"):
+                    preset_plan(scene, name, 50, 42, Event())
+            resumed = replace(scene, start=(*SPREAD, *scene.start[14:]))
+            plan, _ = preset_plan(resumed, name, 50, 42, Event())
+            np.testing.assert_array_equal(plan["waypoints"], [SPREAD, GOALS[name]])
+
     def test_both_arm_goals_with_fixed_head_and_grippers(self):
         from threading import Event
 

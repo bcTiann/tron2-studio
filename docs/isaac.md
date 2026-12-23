@@ -1,18 +1,20 @@
 # Isaac Lab 与 RoboDojo
 
-先按[仿真端配置](../integrations/robodojo/README.md)准备 Linux 运行环境、任务和机器人资产。桌面端只需要 Studio 和相机依赖。两边使用匹配的相机标定，`ROBOT_ID` 对应标定包内的 `robot_accid`，`ISAAC_ROOT` 是远端 RoboDojo 根目录的绝对路径。
+默认驱动无需下载主控升级包或夹爪固件。请先阅读[标定文件清单](studio-sources.md#runtime)，再按[仿真端配置](../integrations/robodojo/README.md)准备 Linux 运行环境、任务和机器人资产。桌面端只需要 Tron2 GUI 和相机依赖。两边使用匹配的相机标定，`ROBOT_ID` 对应标定包内的 `robot_accid`，`ISAAC_ROOT` 是远端 RoboDojo 根目录的绝对路径。
 
 ```bash
-uv run --locked --extra camera tron2-studio --studio-sources \
+uv run --locked --extra camera tron2-gui --studio-sources \
   --robot-id "$ROBOT_ID" --calibration-root "$CALIBRATION_ROOT" --bundle "$BUNDLE" \
   --isaac-host "$ISAAC_HOST" --isaac-root "$ISAAC_ROOT" --isaac-task stack_bowls
 ```
 
-打开 [Studio](http://127.0.0.1:8767/)，在顶栏选「连接仿真」。这条命令只配置仿真源。要同时配置真机，请参阅[统一看板](studio-sources.md)。三路点云的融合与历史显示需要本机能执行支持 C++17 的 `c++`，编译不可用时退回单帧显示。
+打开 [Tron2 GUI](http://127.0.0.1:8767/)，在顶栏选「连接仿真」。这条命令只配置仿真源。要同时配置真机，请参阅[统一看板](studio-sources.md)。三路点云的融合与历史显示需要本机能执行支持 C++17 的 `c++`，编译不可用时退回单帧显示。
+
+双臂待命 / Prepare 和双臂下垂 / Park 沿用示教器流程。待命与下垂互切必经侧展，前伸手臂回下垂时按需先抬高收肘。只在相邻步骤之间绕行，不跳过中间姿态。
 
 ## 选择任务
 
-省略 `--isaac-task` 时启动叠积木。支持叠积木 `stack_blocks`、叠碗 `stack_bowls`、挂杯子 `hang_mugs`、推 T 形块 `push_T`、物品装箱 `pack_objects_into_box`、插试管 `insert_tubes`。仿真进程需要空闲 GPU。终端打印任务、卡号和日志目录。关闭标签页会断开浏览器，结束仿真请点「关闭仿真进程」。
+省略 `--isaac-task` 时启动叠积木。支持叠积木 `stack_blocks`、叠碗 `stack_bowls`、挂杯子 `hang_mugs`、推 T 形块 `push_T`、物品装箱 `pack_objects_into_box`、插试管 `insert_tubes`。每次点击启动只检查一次。没有合适的显卡时显示「无空闲显卡 / No GPU available」并退出。需要再次尝试时点击「重连 / Retry」。允许与其他任务共用某一张显卡时，启动前在 Mac 设置 `TRON2_ISAAC_SHARED_GPU` 为该卡编号。优先使用空卡，共用卡需至少有 8192 MiB 空余显存且采样时利用率低于 5%。终端打印任务、卡号和日志目录。关闭标签页会断开浏览器，结束仿真请点「关闭仿真进程」。
 
 ## 手臂、头部与夹爪
 
@@ -21,9 +23,9 @@ uv run --locked --extra camera tron2-studio --studio-sources \
 - 顶栏任务名旁显示当前布局和可用总数，从 1 开始。点「重置 / Reset」恢复当前局的物体摆放、机器人姿态、头部和夹爪。浏览器刷新只重连当前仿真。
 - 点任务名打开菜单。「上一局 / Previous」与「下一局 / Next」首尾相接。「随机布局 / Randomize」从其余可用布局中等概率选一局。
 - 同任务使用 Isaac 的 `env.reset()`。切换任务会结束当前远端实例，自动启动所选任务的第 1 局。页面地址和 Viser 视角保持不变。断线后点「重连 / Retry」从该任务的第 1 局重新开始。
-- 切换和重置会清除定格画面、旧点云及当前规划，收到新关节反馈后重新同步规划起点。执行动作或编辑关节时请先结束操作。左侧「序列 / Sequence」仍管理示教步骤。
+- 切换和重置会清除定格画面、旧点云及当前规划，收到新关节反馈后重新同步规划起点。执行动作或编辑关节时请先结束操作。
 
-Studio 仅接收关节、夹爪反馈与指令、三路 RGB-D、局号和帧状态。每次重置在仿真端重新读取初始关节目标并刷新相机渲染历史。过渡帧不发布，上一局已排队的图像和关节状态会被丢弃。
+Tron2 GUI 仅接收关节、夹爪反馈与指令、三路 RGB-D、局号和帧状态。每次重置在仿真端重新读取初始关节目标并刷新相机渲染历史。过渡帧不发布，上一局已排队的图像和关节状态会被丢弃。
 
 ## 桌面坐标
 
@@ -41,8 +43,8 @@ TRON2 适配布局在远端 RoboDojo 的 `env/seed_manager/seed_manager.py` 中�
 - 悬停连接按钮可查看「画面落后关节」。它比较解码时已收到的最新关节时间戳和该帧的采集时间戳，均来自仿真端。两路同时延迟时这个差值也可能很小。
 - 顶栏倍率是远端仿真时间除以远端实际用时。FPS 是 Mac 接收并解码的三相机组数。悬停查看关节反馈频率和浏览器三张 RGB 图都加载完成的帧率。该值不含显示器刷新或端到端延迟。
 
-## Studio 场景与常驻画面
+## Tron2 GUI 场景与常驻画面
 
-Studio 在 Isaac 加载任务布局时移除外置相机支架 `Geometry.camera_stand`，保留桌子、任务物体、杯架等道具和机载相机。该操作只对当前仿真进程有效，不修改 RoboDojo 的共享资产、原始评测布局或其他评测进程。
+Tron2 GUI 在 Isaac 加载任务布局时移除外置相机支架 `Geometry.camera_stand`，保留桌子、任务物体、杯架等道具和机载相机。该操作只对当前仿真进程有效，不修改 RoboDojo 的共享资产、原始评测布局或其他评测进程。
 
 三路画面默认常驻在左侧，窄屏在顶部横排。点击画面名称放大，再次点击或按 Esc 恢复。头部实时画面可直接拖动转头。进入「相机 / RGB-D」可切换常驻显示、定格取点或按来源开关点云。定格同时暂停三路画面和点云，仿真继续运行。

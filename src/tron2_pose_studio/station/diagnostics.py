@@ -1,4 +1,4 @@
-"""Read-only Studio measurements. All timing is taken inside the existing poll loop."""
+"""Read-only Tron2 GUI measurements. All timing is taken inside the existing poll loop."""
 
 import json
 import logging
@@ -69,7 +69,7 @@ def summarize(rows):
 
 
 def review(task, cm, route, pose, pair=None):
-    """Verify feedback alignment. Repeat geometry checks only for Studio routes."""
+    """Verify feedback alignment. Repeat geometry checks only for Tron2 GUI routes."""
     try:
         start = Pose(planning_start(pose.q, CURRENT), pose.claws)
     except ValueError:
@@ -91,9 +91,34 @@ def review(task, cm, route, pose, pair=None):
     else:
         w = World(actual)
         axes = SLICES[task.side]
+    if getattr(route, "mount_pairs", ()):
+        vertices = route.vertices
+        if (route.mode != "direct" or vertices.shape != (2, len(w.ids))
+                or not 0 < route.duration <= 600
+                or not np.allclose(vertices[0], task.scene.start[axes], rtol=0, atol=1e-8)):
+            return "unsupported"
+        if pair:
+            for arm, target in pair:
+                if not World(replace(arm, scene=actual.scene)).endpoint(
+                    vertices[-1, SLICES[arm.side]], arm.target(target)
+                ):
+                    return "endpoint"
+        elif not w.endpoint(vertices[-1], actual.target(cm)):
+            return "endpoint"
+        pairs = w.mount_exit_pairs(vertices[-1], expected=route.mount_pairs)
+        return "checked" if pairs is not None else "collision"
     projected = np.asarray(start.q[axes])
     if not w.valid(projected):
-        return "collision"
+        # A direct MoveJ starts at measured feedback, not the slightly
+        # different planned start. Check that actual line again at dispatch.
+        if (pair or route is None or route.vertices.shape not in ((2, 7), (3, 7))
+                or (len(route.vertices) == 3 and route.mode != "stops")
+                or not 0 < route.duration <= 600
+                or not np.allclose(route.vertices[0], task.scene.start[axes], rtol=0, atol=1e-8)
+                or not w.endpoint(route.vertices[-1], actual.target(cm))
+                or not w.exit_route([pose.q[axes], *route.vertices[1:]])):
+            return "collision"
+        return "checked"
     if not np.array_equal(pose.q[axes], projected) and not w.check_entry(pose.q[axes], projected, CHECK_STEP):
         return "collision"
     if route is None:

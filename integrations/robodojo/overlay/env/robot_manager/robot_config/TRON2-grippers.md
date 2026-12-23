@@ -1,6 +1,6 @@
 # TRON2 仿真夹爪
 
-共享定义位于 `env/robot_manager/robot_config/tron2_gripper.py`。控制量为归一化开度，0 表示闭合，1 表示全开。RoboDojo 的 `Tron2Left`、`Tron2Right`、Isaac Lab 的初始化及 Studio 的 Isaac 适配器使用同一标定。实际夹住物体时，反馈开度可大于闭合指令。
+共享定义位于 `env/robot_manager/robot_config/tron2_gripper.py`。控制量为归一化开度，0 表示闭合，1 表示全开。RoboDojo 的 `Tron2Left`、`Tron2Right`、Isaac Lab 的初始化及 Tron2 GUI 的 Isaac 适配器使用同一标定。实际夹住物体时，反馈开度可大于闭合指令。
 
 ## RoboDojo
 
@@ -32,7 +32,7 @@ observed = grippers.opening(robot.data.joint_pos)
 
 ## 默认驱动模型
 
-Studio、RoboDojo 和直接创建的 Tron2 实例共用 `env/robot_manager/tron2_grip.py`。默认的 `model` 夹爪只用 Python 标准库和机械开度标定。它不读取固件、物体位姿、碰撞标签或抓取成功标志。接触、滑移与物体运动由 PhysX 求解。真机指令通道和手臂、头部控制器各自独立。
+Tron2 GUI、RoboDojo 和直接创建的 Tron2 实例共用 `env/robot_manager/tron2_grip.py`。默认的 `model` 夹爪只用 Python 标准库和机械开度标定。它不读取固件、物体位姿、碰撞标签或抓取成功标志。接触、滑移与物体运动由 PhysX 求解。真机指令通道和手臂、头部控制器各自独立。
 
 - 每侧输入是开度、速度、力度三个 0 到 100 的刻度。速度和力度默认均为 50。单机器人可以调用 `env.sim.tron2_arm.fingers.command(0, 80, 25, 40)`。侧别 0 为左，1 为右。策略更新开度时会保留该侧速度和力度。重置后重新初始化。
 - 每个物理子步读取两侧曲柄角，输出两个曲柄力矩。每个环境独立保存角度历史。模型在 CPU 上逐环境执行。直接使用 Isaac Lab 时建议每个物理步调用一次 `write_data_to_sim`，步长 1/2400 秒。RoboDojo 初始化把 4 ms 拆成 10 步，Arm 驱动把 300 Hz 的一拍拆成 8 步。

@@ -1,4 +1,4 @@
-# TRON2 Studio workspace service
+# Tron2 GUI workspace service
 
 The optional workspace service enables the remote scanner through TRON2_CUROBO_HOST
 and TRON2_CUROBO_DIR. Set TRON2_CUROBO_HOST to an empty string for a local run.
@@ -25,9 +25,9 @@ collision-free witness. The two configurations use independent SQLite keys.
 
 ## Deployment
 
-Run package.py with the Studio Python environment, passing the robot_grasper.xml,
-the Studio assembly URDF, the 2.8.7 robot_zeromass_graser.urdf and a new output
-directory. It exports both arm models, MuJoCo binaries, and the matching Studio
+Run package.py with the Tron2 GUI Python environment, passing the robot_grasper.xml,
+the Tron2 GUI assembly URDF, the 2.8.7 robot_zeromass_graser.urdf and a new output
+directory. It exports both arm models, MuJoCo binaries, and the matching Tron2 GUI
 scene and seed functions. Keep generated model assets outside version control.
 Rebuild when changing the robot assets or the reach implementation.
 
@@ -36,7 +36,7 @@ daemon.py, relay.py and server.sh in the service WorkingDirectory. This deployme
 uses the existing RoboDojo-TRON2 cuRobo checkout, dojo-runtime, and a private
 MuJoCo 3.5.0 installation in ../mj350. The shell script uses a C++17 compiler
 with OpenMP. A regenerated model must match the Mac's MuJoCo version.
-The user service is tron2-studio-curobo.service on the GPU host. It checks both FK
+The user service is tron2-gui-curobo.service on the GPU host. It checks both FK
 models on startup. Check status with systemctl --user status
-tron2-studio-curobo.service and inspect recent requests with journalctl --user
--u tron2-studio-curobo.service -n 20. No TCP port is opened.
+tron2-gui-curobo.service and inspect recent requests with journalctl --user
+-u tron2-gui-curobo.service -n 20. No TCP port is opened.

@@ -163,20 +163,20 @@ extern "C" void export_depth(const Cell* cells,int length,uint32_t now,uint32_t 
         float dx=a.p.x-target[0],dy=a.p.y-target[1],dz=a.p.z-target[2];
         float fade=std::min(1.f,(2000-(now-a.time))/1500.f);
         if (a.flag) fade*=.29f;
-        // Preserve the target strips at full resolution. Also send the local
-        // columns around the target and the measured hand (including off-axis
-        // points). Each cell is emitted only once, even where columns overlap.
+        // Full field only for the latest observations in overhead mode.
+        // Keep the two-second history local, including the precise strips.
         float hx=a.p.x-target[5],hy=a.p.y-target[6];
         bool strip=dz<.26f && dx*dx+dy*dy<.25f &&
             (std::abs(dx*co+dy*si)<.018f || std::abs(dy*co-dx*si)<.018f);
         bool nearby=dx*dx+dy*dy<.19f*.19f || hx*hx+hy*hy<.19f*.19f;
-        if (strip || nearby) {
+        const uint8_t eye=uint8_t(a.source>>24);
+        const bool fresh=a.frame==latest[eye] && now-a.time<=150;
+        if (strip || nearby || (target[8] && fresh)) {
             // Negative weight marks history for the precise slice only.
             int16_t weight=fixed(fade*std::min(1.f,.5f+a.q*.42f));
             // Cameras arrive independently. Allow a brief gap, without
             // refreshing old captures or making them pickable in 3-D.
-            uint8_t eye=uint8_t(a.source>>24);
-            if (a.frame!=latest[eye] || now-a.time>150) weight=-weight;
+            if (!fresh) weight=-weight;
             profile[n++]={fixed(a.p.x),fixed(a.p.y),fixed(a.p.z),weight,
                           a.r,a.g,a.b,eye,uint16_t(a.frame)};
         }

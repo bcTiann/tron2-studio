@@ -6,7 +6,7 @@ The desktop install runs independently. For the simulator, prepare a Linux host 
 
 ## Install the overlay
 
-Run from a checkout of TRON2 Studio on the simulation host. Follow RoboDojo's setup instructions at the linked revision for its Python dependencies, submodules and assets.
+Run from a checkout of Tron2 GUI on the simulation host. Follow RoboDojo's setup instructions at the linked revision for its Python dependencies, submodules and assets.
 
 ```bash
 integration="$PWD/integrations/robodojo"
@@ -33,9 +33,9 @@ CUDA_VISIBLE_DEVICES=0 python Assets/Robots/tron2/convert.py
 
 The converter verifies the mesh identifiers, imports the URDF, adjusts mimic joints and writes `Assets/Robots/tron2/usd/TRON2.usd` with its configuration layers. Keep the original URDF alongside it. Select an available GPU. The conversion depends on the Isaac importer and prim layout. To check gripping with a pre-positioned block, run `python -m scripts.check_tron2_grip` in the configured environment.
 
-For cameras, supply `Assets/Robots/tron2/calibration.json`. Copy only the `cameras` object from your matching Studio bundle inside a JSON object with the same key. The entries `head`, `left_wrist` and `right_wrist` each need `parent_link`, `T_parent_camera_cv` (4×4 optical-to-parent transform in metres), `image_size`, `camera_matrix` and `distortion`. See [camera loading](overlay/env/robot_manager/robot_class/tron2.py). Keep calibration files local.
+For cameras, supply `Assets/Robots/tron2/calibration.json`. Copy only the `cameras` object from your matching Tron2 GUI bundle inside a JSON object with the same key. The entries `head`, `left_wrist` and `right_wrist` each need `parent_link`, `T_parent_camera_cv` (4×4 optical-to-parent transform in metres), `image_size`, `camera_matrix` and `distortion`. See [camera loading](overlay/env/robot_manager/robot_class/tron2.py). Keep calibration files local.
 
-## Run with Studio
+## Run with Tron2 GUI
 
 The [SSH launcher](../../src/tron2_pose_studio/station/isaac.sh) expects a sibling `../dojo-runtime` directory. Copy [demo.yml](demo.yml) there. Create a writable `tmp` subdirectory. Supply `activate.sh` that activates the working simulation Python environment, exports `D` as the absolute path of this runtime directory and returns without starting the sim. For example, adapt this to your host.
 
@@ -46,7 +46,7 @@ export TRON2_ARM_BACKEND=position
 export TRON2_GRIPPER_BACKEND=model
 ```
 
-The launcher imports `client_server.ws.model_server` from XPolicyLab. To isolate the server's WebSocket dependency, install `websockets==15.0.1` into `$D/ws`. Check SSH key access, `nvidia-smi`, `flock`, camera rendering, and the upstream demo environment before using [Studio sources](../../docs/isaac.md). The launcher receives its worker script over SSH from the local Studio process. Task resets change the simulation state.
+The launcher imports `client_server.ws.model_server` from XPolicyLab. To isolate the server's WebSocket dependency, install `websockets==15.0.1` into `$D/ws`. Check SSH key access, `nvidia-smi`, `flock`, camera rendering, and the upstream demo environment before using [Tron2 GUI sources](../../docs/isaac.md). The launcher receives its worker script over SSH from the local Tron2 GUI process. Task resets change the simulation state.
 
 The defaults need no controller firmware. The optional `limx` arm and `firmware` gripper selectors require separately installed backends. Neither the position driver nor the gripper approximation guarantees controller-equivalent dynamics.
 

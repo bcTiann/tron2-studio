@@ -291,6 +291,158 @@ class World:
         # A straight segment ending in bounds cannot increase any limit violation.
         return self.check_contacts(measured, goal, step)
 
+    def _wrist_side(self, geom):
+        # Follow the kinematic tree, including all gripper links, camera
+        # mounts and unnamed mesh geoms. World/desk/fixtures have no wrist.
+        body = self.m.geom_bodyid[geom]
+        while body:
+            for side in ("L", "R"):
+                if body == self.m.body(f"wrist_yaw_{side}_Link").id:
+                    return side
+            body = self.m.body_parentid[body]
+        return None
+
+    def mount_exit_pairs(self, goal, cancel=None, *, expected=None):
+        """Return the separating mount pairs or None for an invalid direct leg.
+
+        Initial planning requires mount contact. Revalidation may start clear,
+        but never with an additional contact. Keep all ordinary checks intact.
+        """
+        start = self.task.start
+        goal = np.asarray(goal)
+        if (goal.shape != start.shape or not np.isfinite(goal).all()
+                or not self.within(start) or not self.within(goal)):
+            return None
+        columns = self.m.jnt_dofadr[np.searchsorted(self.m.jnt_qposadr, self.ids)]
+        direction = goal - start
+        initial = previous = None
+        for q in samples([start, goal], .001):
+            if cancel is not None and cancel.is_set():
+                return None
+            if previous == {}:
+                if not self.valid(q):
+                    return None
+                continue
+            self.d.qpos[self.ids] = q
+            mj.mj_fwdPosition(self.m, self.d)
+            depths = {}
+            for c in self.d.contact:
+                if self.ground in (c.geom1, c.geom2) or c.dist >= -1e-8:
+                    continue
+                a, b = c.geom1, c.geom2
+                if self.names[b] == "base_Link":
+                    a, b = b, a
+                if self.names[a] != "base_Link" or self.names[b] not in (
+                    "D405_R", "D405_L", "plate_R", "plate_L",
+                ):
+                    return None
+                # Test instantaneous relative velocity along the contact normal
+                # as well as the penetration across consecutive samples.
+                jac = np.zeros((2, 3, self.m.nv))
+                for i, geom in enumerate((c.geom1, c.geom2)):
+                    mj.mj_jac(self.m, self.d, jac[i], None, c.pos, self.m.geom_bodyid[geom])
+                if not c.frame[:3] @ (jac[1] - jac[0])[:, columns] @ direction > 0:
+                    return None
+                depths[a, b] = max(depths.get((a, b), 0.), -float(c.dist))
+            if previous is None:
+                initial = tuple(sorted(depths))
+                if expected is None and not initial:
+                    return None
+                if expected is not None and (not expected or not set(initial).issubset(expected)):
+                    return None
+            elif any(k not in previous or depth > previous[k] + 1e-9 for k, depth in depths.items()):
+                return None
+            previous = depths
+        return initial if not previous else None
+
+    def _wrist_contacts(self, q):
+        self.d.qpos[self.ids] = q
+        mj.mj_fwdPosition(self.m, self.d)
+        depths = {}
+        for contact in self.d.contact:
+            pair = tuple(sorted((contact.geom1, contact.geom2)))
+            if self.ground in pair or contact.dist >= -1e-8:
+                continue
+            if {self._wrist_side(g) for g in pair} != {"L", "R"}:
+                return None
+            depths[pair] = max(depths.get(pair, 0.0), -contact.dist)
+        return depths
+
+    def separating_wrist_path(self, start, goal):
+        """Require separation of all existing wrist pairs without any new contact."""
+        start, goal = np.asarray(start), np.asarray(goal)
+        if (start.shape != (7,) or goal.shape != (7,) or len(self.ids) != 7
+                or not self.within(start) or not self.within(goal)):
+            return False
+        previous = None
+        for q in samples([start, goal], 0.001):
+            current = self._wrist_contacts(q)
+            if current is None or (previous is None and not current):
+                return False
+            if previous is not None and any(
+                pair not in previous or depth > previous[pair] + 1e-9
+                for pair, depth in current.items()
+            ):
+                return False
+            previous = current
+        return not previous
+
+    def exit_route(self, path):
+        """Only the first straight segment may start in wrist contact."""
+        return (len(path) >= 2 and self.separating_wrist_path(path[0], path[1])
+                and self.check(path[1:], 0.005))
+
+    def _exit_directions(self, start):
+        # Relative point Jacobians give the separation speed along each
+        # contact normal. Find a joint direction that opens all pairs.
+        if not self._wrist_contacts(start):
+            return
+        rows = []
+        for c in self.d.contact:
+            if c.dist >= -1e-8 or self.ground in (c.geom1, c.geom2):
+                continue
+            jac = np.zeros((2, 3, self.m.nv))
+            for i, g in enumerate((c.geom1, c.geom2)):
+                mj.mj_jac(self.m, self.d, jac[i], None, c.pos, self.m.geom_bodyid[g])
+            dofs = [self.m.joint(PROTOCOL_JOINT_NAMES[j]).dofadr[0]
+                    for j in range(16)[SLICES[self.task.side]]]
+            rows.append(c.frame[:3] @ (jac[1] - jac[0])[:, dofs])
+        if rows:
+            from scipy.optimize import LinearConstraint, minimize
+
+            j = np.asarray(rows)
+            fit = minimize(lambda x: x @ x, np.zeros(7), jac=lambda x: 2 * x,
+                           constraints=LinearConstraint(j, .001, np.inf), method="SLSQP")
+            for vector in (fit.x, j.sum(axis=0), *j):
+                norm = np.max(np.abs(vector))
+                if norm > 1e-10:
+                    yield vector / norm
+        yield from np.vstack((np.eye(7), -np.eye(7)))
+
+    def wrist_exit(self):
+        """Preview a short, single-arm separation independent of the TCP goal."""
+        start = self.task.start
+        if len(start) != 7 or self.valid(start):
+            return None
+        directions = list(self._exit_directions(start))
+        if not directions:
+            return None
+        origin = self.fk(start)[0].copy()
+        best = None
+        for degrees in (2, 3, 4, 5, 6, 8, 10):
+            for axis in directions:
+                target = start + axis * np.deg2rad(degrees)
+                if not self.valid(target) or not self.separating_wrist_path(start, target):
+                    continue
+                delta = self.fk(target)[0] - origin
+                gap = self.clearance([target])
+                score = (min(gap, .005), -np.linalg.norm(delta) + min(0, delta[2]))
+                if best is None or score > best[0]:
+                    best = score, target
+            if best is not None and best[0][0] >= .005:
+                break
+        return None if best is None else best[1]
+
     def check_contacts(self, measured, goal, step):
         """Check geometry independently of the offline planning envelope."""
         return all(self._collision_free(q) for q in samples([measured, goal], step))

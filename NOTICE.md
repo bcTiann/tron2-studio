@@ -1,6 +1,6 @@
 # Attribution
 
-TRON2 Studio continues [TRON2 Pose Studio](https://github.com/bcTiann/tron2-pose-studio) as an independent community project. It adapts the TRON2 integration in [CaP-X](https://github.com/bcTiann/cap-x). The original MIT notice is preserved in [LICENSE](LICENSE).
+Tron2 GUI continues [TRON2 Pose Studio](https://github.com/bcTiann/tron2-pose-studio) as an independent community project. It adapts the TRON2 integration in [CaP-X](https://github.com/bcTiann/cap-x). The original MIT notice is preserved in [LICENSE](LICENSE).
 
 ## Robot model
 

@@ -1,7 +1,7 @@
 """Simulation-only timing for verified joint polylines. No device or transport."""
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy.interpolate import BSpline, make_interp_spline
@@ -23,6 +23,7 @@ class Trajectory:
     coefficients: np.ndarray
     spline: BSpline | None = None
     percent: int = 100
+    mount_pairs: tuple = field(default=(), kw_only=True)  # Server-computed, never supplied by a browser or imported path.
 
     @property
     def times(self):

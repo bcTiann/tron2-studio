@@ -59,6 +59,43 @@ class JointMoveTests(TestCase):
         s.sources.action(s, "a", [0, "motion", ["moveJ", s.revision]])
         return s.link.web_job
 
+    def test_separation_has_explicit_confirmation_and_preserves_selected_path(self):
+        from dataclasses import replace
+        from tron2_pose_studio.station.timing import parameterize
+
+        s = self.s
+        s.link.args.robot_id = "test"
+        s.inspector = None
+        s.status = "ok"
+        s.diagnostics.preflight.return_value = {"status": "checked", "aligned": True}
+        for dual in (False, True):
+            s.dual = dual
+            start = np.array(s.scene.start[:14] if dual else s.scene.start[7:14])
+            s.route = replace(parameterize([start, start + .01])[0].scaled(50), mount_pairs=((4, 50),))
+            def request(action, arg):
+                s.sources.action(s, "a", [0, "motion", [action, arg]])
+            request("run", s.revision)
+            self.assertIsNone(s.link.web_job)
+            r = s.sources.control(s, s.motion.state(s))["mountReview"]
+            self.assertEqual(r["method"], "ServoJ")
+            request("cancelExit", r["token"])
+            request("confirmExit", r["token"])
+            self.assertIsNone(s.link.web_job)
+            request("run", s.revision)
+            request("confirmExit", r["token"])
+            self.assertIsNone(s.link.web_job)
+            token = s.motion.review[2]["token"]
+            request("confirmExit", token)
+            job = s.link.web_job
+            self.assertEqual(job.method, "ServoJ")
+            self.assertEqual(job.mount_pairs, s.route.mount_pairs)
+            np.testing.assert_array_equal(job.plan["waypoints"], s.route.vertices)
+            s.link.web_job = None
+            s.link.busy = False
+            request("confirmExit", token)
+            self.assertIsNone(s.link.web_job)
+            s.motion.reset()
+
     def test_no_route_exact_angles_one_request_with_fresh_other_arm(self):
         s = self.s
         s.edit_arm_goal(["right", 0, 1.234567])

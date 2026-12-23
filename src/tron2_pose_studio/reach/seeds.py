@@ -1,4 +1,4 @@
-"""TRON2 Reach Studio Sobol + shoulder branches, generalized to both arms.
+"""Tron2 GUI reachability Sobol + shoulder branches, generalized to both arms.
 See NOTICE.md. All angular inputs to the inner solver are radians.
 """
 

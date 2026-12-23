@@ -1,45 +1,72 @@
-# TRON2 Studio
+# Tron2 GUI
 
-**从一个抓取点开始，检查双臂能否够到、沿什么路径到达，再播放和调整轨迹。** 适用于 LimX DACH_TRON2A 的本地浏览器工作台，提供中英双语界面。
+**在同一个浏览器工作空间里，为 TRON2A 双臂选取抓取点、检查可达性、规划路径，并连接真机或 Isaac Lab 执行。**
 
-A local workspace for TRON2A reachability, motion planning, teaching and RGB-D inspection. [English quick start](docs/quickstart.en.md) · [操作手册](docs/studio.md) · [连接真机](docs/studio-sources.md) · [Isaac Lab](docs/isaac.md)
+A community GUI for LimX DACH_TRON2A. Plan offline, connect to a physical robot, or run RoboDojo tasks in Isaac Lab. [English quick start](docs/quickstart.en.md) · [操作手册](docs/studio.md) · [真机接入](docs/studio-sources.md) · [Isaac Lab](docs/isaac.md)
 
-![离线工作空间中的黄色目标夹爪、蓝色逆解和绿色可达点](docs/studio.png)
+![Tron2 GUI 离线工作空间，黄色夹爪是目标，蓝色手臂是逆解预览，右侧可编辑目标位姿](docs/studio.png)
 
-## 第一次运行
+## 第一次使用
 
-安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Git。推荐 Python 3.12，项目已固定 Python 小版本。Apple Silicon 请使用 macOS 15 或更高版本以匹配 OMPL 运行环境。
+安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Git。推荐 Python 3.12。Apple Silicon 上建议使用 macOS 15 或更高版本以匹配 OMPL。
 
 ```bash
-git clone https://github.com/bcTiann/tron2-studio.git
-cd tron2-studio
-uv run --locked tron2-studio
+git clone https://github.com/bcTiann/tron2-gui.git
+cd tron2-gui
+uv run --locked tron2-gui
 ```
 
-浏览器会打开 [本地工作空间](http://127.0.0.1:8767/)。默认离线，首次运行会下载并校验[机器人模型](NOTICE.md)。不需要真机、Isaac 或固件。端口占用时加 `--port 8768`。无网络环境可提前运行 `uv run --locked tron2-studio --fetch-model`，把打印出的目录整体复制到目标机，安装依赖后加 `--model-dir /path/to/DACH_TRON2A` 启动。
+浏览器会打开 [本地工作空间](http://127.0.0.1:8767/)。默认离线，首次运行自动下载并校验[机器人模型](NOTICE.md)。端口占用时加 `--port 8768`。也可以先运行 `uv run --locked tron2-gui --fetch-model`，复制打印出的模型目录，在另一台已装好依赖的机器上用 `--model-dir /path/to/DACH_TRON2A` 指定它。
 
-1. 在「工作空间」选一只手臂，拖动黄色夹爪或修改右侧目标位姿。蓝色手臂显示候选逆解。
-2. 选择「单点」「平面」或「空间」。A 检查关节限位，B 再检查终点碰撞，C 从当前起点搜索路径。绿色点的含义随当前检查条件变化。
-3. 看到「已找到路径」后按「播放」。动一动目标或切换候选解，比较直连和绕行。预览不会向真机发送动作。
+**需要单独下载 TRON2 主控升级包吗？** 下表四种常用方式都不用。真机使用机器人上已安装的控制器，默认仿真使用仓库提供的驱动。只有选用[外部运动规划库或特定控制器后端](integrations/robodojo/README.md#planner)时，才需要另行提供相应运行库或后端。
 
-## 选择运行环境
+| 我想做什么 | 还要准备什么 |
+| --- | --- |
+| 离线规划、扫描可达空间 | 只需上述安装，初次下载需要网络 |
+| 读取真机关节和夹爪反馈 | 可达的主控地址、完整设备编号，使用只读模式 |
+| 真机运动、三路 RGB-D 与点云 | 运动需要匹配的标定目录和标定包。相机还需要 camera 依赖和相机电脑 SSH 权限 |
+| 接入 Isaac Lab 仿真 | Linux GPU 主机、SSH、RoboDojo 环境与资产、相机依赖和匹配的标定。无需实体机器人 |
 
-| 需求 | 入口 | 需要准备 |
-| --- | --- | --- |
-| 工作空间、轨迹和关节示教 | [离线手册](docs/studio.md) | 上面的默认安装 |
-| 头部与双腕 RGB-D、点云、俯视和剖面 | [统一看板](docs/studio-sources.md) | `--extra camera`、标定、相机数据源 |
-| 真机反馈与控制 | [SDK 接入](docs/studio-sources.md#runtime) | 控制器地址、设备编号。运动需匹配的标定和显式启用 |
-| 仿真任务、抓取与重置 | [Isaac Lab 与 RoboDojo](docs/isaac.md) | 远端仿真环境、机器人和任务资产、标定。默认采用独立夹爪模型 |
-| MoveP / MoveL 离线预览 | [可选规划桥](integrations/robodojo/README.md#planner) | 自备兼容运动库及运行环境 |
-| 经典示教器与限位对比 | [经典版](docs/hardware.md) · [Reach](docs/reach.md) | `tron2-classic --offline` 或 `tron2-studio --reach` |
+![Tron2 GUI 的真机和仿真数据流，控制指令发给选中的来源，关节反馈与三路 RGB-D 返回工作空间](docs/connections.svg)
 
-**使用真机前请核对现场和模型。** 规划器允许夹指与建模桌面沿竖直方向最多重叠 6 cm。这个数是几何容差，不能推算夹指可压缩量或接触力。点云、桌面物体和手持物不会自动加入碰撞模型。真机控制模式下，关节直达、预设和夹爪操作可能立即下发。请先用只读模式核对反馈，保持现场急停可用。
+## 连接真机
+
+先在同一网络中读取反馈。将两个变量改成设备实际值，主控端口默认是 5000。
+
+```bash
+export ROBOT_HOST=robot.local
+export ROBOT_ID=DACH_TRON2A_EXAMPLE
+uv run --locked tron2-gui --studio-sources --read-only \
+  --robot-host "$ROBOT_HOST" --robot-id "$ROBOT_ID"
+```
+
+在顶栏选择 **连接真机 / Connect robot**。此命令只读，不需要相机电脑。要看头部和左右腕画面、点云及指尖剖面，请按[标定与完整启动命令](docs/studio-sources.md#runtime)接入相机。在 High Level Dev 下显式启用 `--enable-motion` 后，可操作夹爪、头部、双臂预设和路径执行。直连段使用 MoveJ，多路点绕行使用 ServoJ。
+
+> **执行前请核对顶栏来源和实际环境。** 真机控制模式下，夹爪、头部和预设可以直接下发。点云中的物体、手持物不会自动成为规划障碍。模型允许夹指与桌面沿竖直方向最多重叠 6 cm，这个几何容差不表示真实夹指可压缩的距离。
+
+## 连接 Isaac Lab
+
+先在仿真主机按 [RoboDojo 安装说明](integrations/robodojo/README.md)配置运行环境、导入机器人模型并准备任务资产。桌面端按[仿真启动说明](docs/isaac.md)设置标定和 SSH 参数，然后在顶栏选择 **连接仿真 / Connect Isaac Lab**。
+
+- 可切换叠碗、叠积木、挂杯子、推 T 形块、装箱和插试管，支持换布局与重置。
+- 默认手臂驱动使用显式 PD 与重力补偿，夹爪支持开度、速度和力度。接触和滑动由 PhysX 求解，不需要夹爪固件。
+- 配置两种来源后，可以在同一页面切换。黄色目标夹爪保留，规划起点、相机画面和点云改用新来源。只切换来源不会发出运动指令。
+
+## 如何看懂可达点
+
+拖动黄色目标夹爪或调整右侧六自由度，观察蓝色手臂的逆解预览。**绿色点的含义取决于判定条件**。A 检查关节限位，B 再检查终点碰撞，C 还要从当前起点找到路径。B 通过的点仍可能找不到路径。
+
+如果抓取位置固定、手腕方向可以调整，打开 **偏航 / Yaw**。保持俯仰和横滚，每隔 15° 检查一个方向。点选色块或球体，查看 24 个方向中哪些有可用终点、哪些能直连或需要绕行。
+
+![偏航扫描示例，色块表示不同位置可用的偏航角数量](docs/yaw.png)
+
+更多操作见[工作空间手册](docs/studio.md)、[限位对比](docs/reach.md)和[经典示教器](docs/hardware.md)。
 
 ## 开发
 
 ```bash
 uv sync --locked --extra camera
-.venv/bin/tron2-studio --fetch-model
+.venv/bin/tron2-gui --fetch-model
 .venv/bin/python -m unittest discover -s tests
 node --test tests/*.cjs
 (cd integrations/robodojo/overlay && ../../../.venv/bin/python -m unittest discover -s tests)

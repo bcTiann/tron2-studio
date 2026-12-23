@@ -30,7 +30,7 @@ def full_model(directory: Path, *, fetch=False):
             verify(target.read_bytes(), size, digest, name)
             return
         if not fetch:
-            raise FileNotFoundError(f"Missing {target}. Run tron2-studio --fetch-model first.")
+            raise FileNotFoundError(f"Missing {target}. Run tron2-gui --fetch-model first.")
         for attempt in range(3):
             try:
                 with urlopen(f"{URL}/{name}", timeout=35) as response:

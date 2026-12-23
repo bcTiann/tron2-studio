@@ -1,4 +1,4 @@
-"""Studio path, preset and controller-state handoff. Only the server supplies samples and speed."""
+"""Tron2 GUI path, preset and controller-state handoff. Only the server supplies samples and speed."""
 
 import json
 import logging
@@ -10,13 +10,15 @@ from time import monotonic, sleep
 
 import numpy as np
 
+from ..presets import Pose
 from ..reach.limits import CURRENT, planning_start
 from ..reach.world import SLICES, Task, World
 from .dual import PairWorld
-from .quick_poses import GOALS, prepare_preset, preset_plan
-from .timing import CHECK_STEP
+from .link import near
+from .quick_poses import GOALS, checked_preset, prepare_preset, preset_plan
+from .timing import CHECK_STEP, parameterize
 from .trial import TrialClient, check_unlocked, controller_info, preflight, run_stream
-from .trial_plan import START_RAD, prepare, proposal, require
+from .trial_plan import START_RAD, grid, prepare, proposal, require
 
 logger = logging.getLogger(__name__)
 POSE_METHODS = {"tron2.movep.v1": "MoveP", "tron2.movel.v1": "MoveL"}
@@ -30,9 +32,38 @@ class PathJob:
     release: bool = False
     cancel: Event = field(default_factory=Event)
     log: dict = field(default_factory=dict)
+    mount_pairs: tuple = ()
+
+    def mount_commands(self, pose):
+        """Rebuild the single reviewed segment from measured joints. No MoveJ shortcut."""
+        side = self.plan["side"]
+        dual = side == "both"
+        schema = "tron2.pair.v1" if dual else "tron2.path.v2"
+        require(self.mount_pairs and self.plan.get("schema") == schema
+                and self.plan.get("mode") == "direct", "Expected a reviewed separation")
+        axes = slice(14) if dual else SLICES[side]
+        path = np.asarray(self.plan["waypoints"], dtype=float)
+        require(path.shape == (2, 14 if dual else 7) and np.isfinite(path).all()
+                and np.allclose(path[0], self.scene.start[axes], rtol=0, atol=1e-8)
+                and near(pose, Pose(self.scene.start, self.scene.openings)), "Start changed. Replan.")
+        scene = replace(self.scene, start=pose.q, openings=pose.claws)
+        task = Task(scene, "left" if dual else side, limits=CURRENT,
+                    jaw_overlap_m=self.plan.get("jaw_overlap_m", 0.0))
+        world = PairWorld(task) if dual else World(task)
+        pairs = world.mount_exit_pairs(path[1], self.cancel, expected=self.mount_pairs)
+        require(pairs is not None, "Separation changed. Replan from feedback.")
+        # Direct timing is scalar progress along the exact checked segment.
+        route = parameterize([world.task.start, path[1]])[0].scaled(self.plan["percent"])
+        joints = route.sample(grid(route.duration))[0]
+        commands = np.tile(np.asarray(pose.q, dtype=float), (len(joints), 1))
+        commands[:, axes] = joints
+        commands.setflags(write=False)
+        return commands, {"frames": len(commands), "seconds": route.duration, "mount_exit": True}
 
     @property
     def method(self):
+        if self.mount_pairs:
+            return "ServoJ"
         if self.plan.get("schema") == "tron2.home.v1":
             return "Home"
         if self.plan.get("schema") in POSE_METHODS:
@@ -54,6 +85,8 @@ class PathJob:
 
     def direct_target(self, pose):
         """MoveJ receives both arms. Preserve the measured inactive arm."""
+        if self.plan.get("schema") == "tron2.quick.v1":
+            require(len(checked_preset(self.plan, self.scene)) == 2, "Multi-stage preset requires ServoJ")
         require(max(abs(np.subtract(self.plan["q"], pose.q))) <= START_RAD, "Start changed. Check feedback.")
         actual = replace(self.scene, start=pose.q, openings=pose.claws)
         side = self.plan["side"]
@@ -72,7 +105,10 @@ class PathJob:
             world = World(Task(actual, side, limits=CURRENT, jaw_overlap_m=overlap))
             arm = SLICES[side]
         check = world.check_contacts if fixed_goal else world.check_entry
-        require(check(pose.q[arm], goal[arm], CHECK_STEP), "Direct path blocked: " + world.failure)
+        clear = check(pose.q[arm], goal[arm], CHECK_STEP)
+        if not clear and side != "both" and self.plan.get("schema") in ("tron2.joints.v1", "tron2.path.v2"):
+            clear = world.separating_wrist_path(pose.q[arm], goal[arm])
+        require(clear, "Direct path blocked: " + world.failure)
         return goal.tolist()
 
     def move(self, client, pose):
@@ -139,6 +175,12 @@ class PathJob:
             if self.method in ("MoveJ", "MoveP", "MoveL"):
                 self.move(client, measured.pose)
                 return
+            if self.mount_pairs:
+                commands, self.log["trial"] = self.mount_commands(measured.pose)
+                start = preflight(client)
+                require(near(measured.pose, start.pose), "Start changed. Replan.")
+                run_stream(client, commands, start, self.cancel, self.log, live=True)
+                return
             if self.plan["schema"] == "tron2.pair.v1":
                 from .quick_poses import prepare_pair_route
 
@@ -153,7 +195,7 @@ class PathJob:
             if self.log["result"] != "home_accepted":
                 self.log["result"] = "aborted" if self.log["motion_attempts"] else "blocked"
             self.log["error"] = str(exc)
-            logger.warning("Studio path stopped: %s", exc)
+            logger.warning("Tron2 GUI path stopped: %s", exc)
         finally:
             client.close()
             try:
@@ -162,7 +204,7 @@ class PathJob:
                 with path.open("x") as out:
                     json.dump(self.log, out, allow_nan=False)
             except (OSError, ValueError, TypeError):
-                logger.exception("Failed to save Studio path log")
+                logger.exception("Failed to save Tron2 GUI path log")
 
 
 def controller_state(args):
@@ -293,6 +335,9 @@ class WebMotion:
             details["method"] = "MoveJ" if count == 2 else "ServoJ"
             if plan:
                 details["includeTable"] = plan["include_table"]
+        if not details.get("action") and getattr(s.route, "mount_pairs", ()):
+            details.update(mountExit=True, method="ServoJ",
+                           maxDegrees=float(np.rad2deg(abs(s.route.vertices[1] - s.route.vertices[0])).max()))
         details["token"] = secrets.token_urlsafe(24)
         self.review = (s.revision, s.route, details, plan)
         s.playing = False
@@ -420,6 +465,7 @@ class WebMotion:
             s.scene,
             details.get("seconds"),
             details["release"],
+            mount_pairs=s.route.mount_pairs if details.get("mountExit") else (),
         )
         s.diagnostics.complete(s, "interrupted")
         s.playing = False

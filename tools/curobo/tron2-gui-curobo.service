@@ -1,5 +1,5 @@
 [Unit]
-Description=TRON2 Studio cuRobo workspace scan
+Description=Tron2 GUI cuRobo workspace scan
 StartLimitIntervalSec=180
 StartLimitBurst=4
 

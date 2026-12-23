@@ -137,6 +137,12 @@ class MapView:
             codes[(codes == 0) & both] = 4
         if options["layer"] == "C":
             codes[both & ((job.rows & UNKNOWN) != 0).any(axis=0)] = 5
+        if grid.yaw:
+            # Keep zero-count tiles selectable, including inconclusive paths.
+            codes[:] = 0
+            if grid.space == "xy" or options["miss"]:
+                codes[both] = 4
+            codes[job.available > 0] = 1
         if where:
             keep = np.zeros(grid.shape, bool)
             for i, j in where:
@@ -169,6 +175,12 @@ class MapView:
         self.drawn = len(ids)
         points = grid.points(ids)
         colors = np.array([GRAY, TEAL, ORANGE, BLUE, GRAY, VIOLET], np.uint8)[codes[ids]]
+        if grid.yaw:
+            palette = np.array([GRAY, (87, 116, 214), (46, 200, 175), (251, 201, 90)])
+            colors = np.stack([np.interp(job.available[ids], [0, 1, 12, 24], c)
+                               for c in palette.T], axis=1).astype(np.uint8)
+            if job.selected is not None:
+                colors[ids == job.selected] = (253, 110, 170)
         if grid.analysis:
             col = job.metrics[:, "DEFGH".index(options["layer"])]
             vals = col[ids]
@@ -199,6 +211,17 @@ class MapView:
             material="toon3",
         )
         self.parts.append(obj)
+        # Billboard counts are for ordinary XY grids. Never populate a dense
+        # volume with thousands of DOM labels or redraw them on every batch.
+        if (grid.yaw and grid.space == "xy" and options["numbers"]
+                and job.state == "complete" and job.reached <= 300 and alpha > 0):
+            for i in np.flatnonzero(job.available[ids]):
+                self.parts.append(self.api.add_label(
+                    f"/samples/number{self.draw_id}_{i}", str(job.available[ids[i]]),
+                    position=points[i] * 0.01 + [0, 0, height + 0.002],
+                    anchor="center-center", font_size_mode="scene",
+                    font_scene_height=min(grid.steps[:2]) * 0.004, depth_test=True,
+                ))
 
         self.camera_points = (points[codes[ids] == 1] * .01 + [0, 0, height]).tolist()
         if alpha > 0:

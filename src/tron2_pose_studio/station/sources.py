@@ -227,6 +227,7 @@ class Sources:
         settling = self.fit_status in ("sampling", "fitting")
         return {
             "real": True,
+            "mountReview": motion["review"] if motion and (motion.get("review") or {}).get("mountExit") else None,
             "check": check.get("status"),
             "mode": (motion or {}).get("controller"),
             "inDev": bool(ready),
@@ -317,7 +318,8 @@ class Sources:
             self.dispatch(s)
         elif action == "run" and state["available"]:
             m.action(s, uid, ["review", [s.revision, s.percent]])
-            self.dispatch(s)
+            if not (m.review and m.review[2].get("mountExit")):
+                self.dispatch(s)
 
     def dispatch(self, s):
         m = s.motion
@@ -340,6 +342,16 @@ class Sources:
             s.isaac.adjust(s, val)
         elif self.current == "robot":
             if key == "motion":
+                if val[0] in ("confirmExit", "cancelExit"):
+                    m = s.motion
+                    if (not m or not m.review or not m.review[2].get("mountExit")
+                            or val[1] != m.review[2]["token"]):
+                        return
+                    if val[0] == "cancelExit":
+                        m.action(s, s.link.owner, "cancel")
+                    elif not self.busy(s) and self.control(s, m.state(s))["available"]:
+                        m.action(s, s.link.owner, ["confirm", val[1]])
+                    return
                 self.real_action(s, *val)
             elif key == "axes":
                 self.adjust(s, val)

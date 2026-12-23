@@ -118,7 +118,7 @@ class Planner:
         xyz = task.target(cm)
         tcp = tuple(map(float, [*(xyz - task.shift), *quat(task.goal)]))
         q = task.scene.start[:14]
-        # 1 s at 100%, 2 s at Studio's default 50%. Quantize to complete 300 Hz ticks.
+        # 1 s at 100%, 2 s at Tron2 GUI's default 50%. Quantize to complete 300 Hz ticks.
         seconds = np.ceil(30000 / percent) / 300
         try:
             group = {"MoveP": 0, "MoveL": 2}[method] + int(task.side == "right")
@@ -143,6 +143,6 @@ class Planner:
         route = LimXRoute(path[[0, -1]], np.array([0., base]), np.array([0.]),
                            np.array([[[0.], [1/base], [0.], [0.]]]), spline, percent, tcp, method)
         end = [path[-1].tolist()]
-        # B and C are Studio collision-test classifications, not native approvals.
+        # B and C are Tron2 GUI collision-test classifications, not native approvals.
         return dict(result, status="ok", A=True, B=None, C=None, free=end, solutions=end,
                     paths=[candidate(route.vertices, method)], trace=path, route=route)

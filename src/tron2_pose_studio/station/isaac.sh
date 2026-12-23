@@ -5,32 +5,42 @@ source "$root/../dojo-runtime/activate.sh"
 cd "$root"
 export PYTHONPATH="$root:$root/XPolicyLab" EVAL_NUM=1 PYTHONDONTWRITEBYTECODE=1
 unset JPY_PARENT_PID ISAAC_JUPYTER_KERNEL ISAAC_JUPYTER_PYTHON_PACKAGE
-work=$(mktemp -d "$D/tmp/studio-XXXXXX")
-head -c "$size" >"$work/worker.py"
 # Concurrent launchers must not reserve the same GPU while Kit is still starting.
-# Prefer empty GPUs. Allow co-residency only with this workspace's idle
-# CaP-X runtime and only if there is still room for a full Isaac scene.
+# Empty GPUs first. Sharing with other workloads needs an explicit GPU index.
 candidates() {
   local devices card owners runtime
-  devices=$(nvidia-smi --query-gpu=index,memory.used,utilization.gpu,memory.free --format=csv,noheader,nounits)
+  devices=$(nvidia-smi --query-gpu=index,memory.used,utilization.gpu,memory.free --format=csv,noheader,nounits) || return 1
   awk -F, '$2<100 && $3<5 {print $1}' <<< "$devices"
+  if [[ -n "${shared_gpu:-}" ]]; then
+    awk -F, -v card="$shared_gpu" '$1==card && $2>=100 && $3<5 && $4>=8192 {print $1}' <<< "$devices"
+  fi
   runtime=$(realpath -e "$root/../capx-runtime/python/bin" 2>/dev/null) || return 0
   while read -r card; do
     owners=$(nvidia-smi -i "$card" --query-compute-apps=process_name --format=csv,noheader)
     if [[ "$owners" == "$runtime/python" ]]; then
       echo "$card"
     fi
-  done < <(awk -F, '$2>=100 && $2<3300 && $3<5 && $4>16000 {print $1}' <<< "$devices")
+  done < <(awk -F, -v shared="${shared_gpu:-}" '$1!=shared && $2>=100 && $2<3300 && $3<5 && $4>16000 {print $1}' <<< "$devices")
 }
+# One snapshot per launch. A busy machine is a terminal result for this click.
+available=$(candidates)
 gpu=
 while read -r candidate; do
+  [[ -n "$candidate" ]] || continue
   exec 9>"$D/tmp/studio-gpu-$candidate.lock"
   if flock -n 9; then
     gpu=$candidate
     break
   fi
-done < <(candidates)
-export CUDA_VISIBLE_DEVICES=${gpu:?No idle GPU}
+done <<< "$available"
+if [[ -z "$gpu" ]]; then
+  head -c "$size" >/dev/null
+  echo "Isaac Lab · No idle GPU · $task" >&2
+  exit 75
+fi
+work=$(mktemp -d "$D/tmp/studio-XXXXXX")
+head -c "$size" >"$work/worker.py"
+export CUDA_VISIBLE_DEVICES=$gpu
 echo "Isaac Lab · $task · GPU $gpu · $work" >&2
 port=$(python -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 sed -e 's/^env_cfg_type:.*/env_cfg_type: tron2/' -e "s/^task_name:.*/task_name: $task/" \

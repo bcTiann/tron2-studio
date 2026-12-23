@@ -185,7 +185,8 @@ class Volume:
             self.frame_ms = int((monotonic()-self.origin)*1000)
         now = self.frame_ms
         observations, jobs = {}, []
-        side, offset = target[5:] if len(target) == 7 else ("left", 42.)
+        side, offset = target[5:7] if len(target) >= 7 else ("left", 42.)
+        overhead = len(target) == 8 and target[7]
         target = target[:5]
         hand = None
         jaws = {}
@@ -216,15 +217,15 @@ class Volume:
             stamps[eye] = str(obs.stamp)
             lib.merge_depth(self.cells.ctypes.data,BUCKETS-1,obs.samples.ctypes.data,len(obs.samples),
                             eye,now,self.frame)
-        return self.export(observations, target, stride, jaws, now, serial, pool, hand)
+        return self.export(observations, target, stride, jaws, now, serial, pool, hand, overhead)
 
-    def export(self, observations, target, stride, jaws, now, serial, pool, hand=None):
+    def export(self, observations, target, stride, jaws, now, serial, pool, hand=None, overhead=False):
         density = {0:0, 1:1, 2:3, 3:6, 5:15, 9:40}[stride]
         counts = np.zeros((4,2),np.int32)
         target = f32(target)
         if target.shape != (5,):
             raise ValueError("Invalid cut plane")
-        target = f32([*target, *(hand["point"] if hand else target[:3])])
+        target = f32([*target, *(hand["point"] if hand else target[:3]), overhead])
         current = (ct.c_void_p * 3)(*(observations[name].samples.ctypes.data if name in observations else None
                                       for name in EYES))
         # Partition the read-only scan by hash bucket. Each task owns disjoint

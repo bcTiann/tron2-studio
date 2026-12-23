@@ -44,6 +44,7 @@ class Layout:
     paths: bool = False
     comparison: bool = False
     analysis: bool = False
+    yaw: bool = False
 
     def __post_init__(self):
         if self.space not in ("xy", "xyz", "point"):
@@ -75,7 +76,7 @@ class Layout:
 
     def points(self, indices):
         grid = np.stack(np.unravel_index(indices, self.shape), axis=-1)
-        pts = np.round(grid * self.steps + self.low, 8)
+        pts = np.round(grid * np.asarray(self.steps, dtype=float) + self.low, 8)
         if self.space == "xy":
             pts[..., 2] = self.height
         return pts
@@ -134,14 +135,16 @@ def cache_id(task, paths):
     return ("studio-v2-c:" if paths else "studio-v2-b:") + key(task)
 
 
-def compute(task, point, paths, cancel, cached, analysis=False):
+def compute(task, point, paths, cancel, cached, analysis=False, yaw=False):
     if analysis:
         r = evaluate(task, point, preview=True, single=True, cancel=cancel)
         return {k: r[k] for k in ("A", "B", "C", "status")} | {
             "paths": [],
             "metrics": aggregate(measure(task, r["free"], cancel)),
         }
-    r = evaluate(task, point, preview=not paths, cancel=cancel, cached=cached)
+    # Bound the per-angle detour search. Inconclusive results are never cached.
+    options = {"budgets": (0.2,)} if yaw else {}
+    r = evaluate(task, point, preview=not paths, cancel=cancel, cached=cached, **options)
     # Store a witness, not every failed seed, and always recheck before reuse.
     return {k: r[k] for k in ("A", "B", "C", "status")} | {
         "solutions": (r["free"] or r["solutions"])[:1],
@@ -196,6 +199,9 @@ class Scan:
         self.differences.clear()
         self.revision += 1
 
+    def groups(self):
+        return enumerate(self.tasks)
+
     def run(self, emit):
         start = monotonic()
         last = start
@@ -230,7 +236,7 @@ class Scan:
                     initializer=init_worker if library() else None,
                     initargs=({},),
                 ) as pool:
-                    for g, task in enumerate(self.tasks):
+                    for g, task in self.groups():
                         gate()
                         # Do not plan from an out-of-profile start. Still measure A and B.
                         invalid = self.layout.paths and not task.limits.accepts(task.scene.start)
@@ -238,7 +244,7 @@ class Scan:
                         cid = ("metrics-v1:" if self.layout.analysis else "") + cache_id(task, paths)
                         endpoint_id = cache_id(task, False)
                         e = solver(task)
-                        use_gpu = curobo.enabled(task) and not self.layout.analysis
+                        use_gpu = not (self.layout.yaw or self.layout.analysis) and curobo.enabled(task)
                         gpu_id = curobo.endpoint_id(task) if use_gpu else None
                         if use_gpu:
                             self.backend = "curobo" if len(self.tasks) == 1 else "mixed"
@@ -330,7 +336,7 @@ class Scan:
                                         append(i, prior)
                                         continue
                                     f = pool.submit(
-                                        compute, task, point, paths, self.cancel, prior, self.layout.analysis
+                                        compute, task, point, paths, self.cancel, prior, self.layout.analysis, self.layout.yaw
                                     )
                                     pending[f] = (i, point)
                                 if pending:
@@ -373,7 +379,7 @@ class Scan:
             "groups": [],
         }
         lines = [
-            "# TRON2 Studio · 工作空间扫描 / Workspace scan",
+            "# Tron2 GUI · 工作空间扫描 / Workspace scan",
             "",
             f"{grid.space.upper()} · {self.task.side} · {grid.steps} cm · {self.state} · {grid.total} 点 / points",
             f"PYR {self.task.pyr}° · {self.task.offset} mm",

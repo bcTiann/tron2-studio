@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 364" role="img" aria-labelledby="title desc">
+<title id="title">Tron2 GUI · 真机与 Isaac Lab</title>
+<desc id="desc">选取一个来源，向机器人主控或 Isaac Lab 发送操作指令，在同一界面观察状态与相机画面。</desc>
+<style>
+text{font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;fill:#eaf2fc;font-weight:600;font-size:21px}
+.note{fill:#afc1d3;font-size:16px;font-weight:400}
+.tag{fill:#64dfc9;font-size:15px;letter-spacing:1px}
+</style>
+<rect width="1080" height="364" rx="18" fill="#121d29"/>
+<rect x="26" y="28" width="320" height="308" rx="14" fill="#203244"/>
+<g transform="translate(54 56)">
+<rect width="82" height="58" rx="7" fill="#13202b" stroke="#57d8bf" stroke-width="3"/>
+<path d="M41 58v12m-18 0h36M13 43h56M20 43l10-24 21 7 9-11" fill="none" stroke="#57d8bf" stroke-width="3" stroke-linecap="round"/>
+<circle cx="30" cy="19" r="5" fill="#57d8bf"/><circle cx="51" cy="26" r="5" fill="#ffca67"/>
+<text x="0" y="119" style="font-size:31px">Tron2 GUI</text>
+<text x="0" y="152" class="tag">LOCAL · 本地浏览器</text>
+<text x="0" y="195" class="note">目标夹爪 · 关节编辑 · 轨迹规划</text>
+<text x="0" y="226" class="note">三路 RGB-D · 点云 · 抓取剖面</text>
+</g>
+<g fill="#1b2c3d"><rect x="657" y="28" width="397" height="144" rx="14"/><rect x="657" y="192" width="397" height="144" rx="14"/></g>
+<g transform="translate(683 64)">
+<text class="tag">01　ROBOT</text><text y="40">TRON2A 真机</text>
+<text y="77" class="note">主控 WebSocket · 相机电脑 SSH</text>
+<text y="164" class="tag" style="fill:#96bcff">02　SIMULATION</text>
+<text y="204">Isaac Lab + RoboDojo</text>
+<text y="241" class="note">Linux GPU 主机 · SSH · PhysX</text>
+</g>
+<g stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path stroke="#64dfc9" d="M365 86h269l-10-7m10 7-10 7M634 124H365l10-7m-10 7 10 7"/>
+<path stroke="#96bcff" d="M365 240h269l-10-7m10 7-10 7M634 278H365l10-7m-10 7 10 7"/>
+</g>
+<g text-anchor="middle"><text x="500" y="66" class="note">运动指令</text>
+<text x="500" y="151" class="note">关节反馈与相机画面</text>
+<text x="500" y="188" class="tag">选中一路 · ONE AT A TIME</text>
+<text x="500" y="223" class="note">仿真指令</text>
+<text x="500" y="305" class="note">关节反馈与渲染画面</text></g>
+</svg>

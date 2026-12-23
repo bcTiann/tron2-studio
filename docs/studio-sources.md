@@ -1,9 +1,9 @@
-# TRON2 Studio · 统一看板 / Unified workspace
+# Tron2 GUI · 统一看板 / Unified workspace
 
 加 `--studio-sources` 启动统一看板，默认地址为 [本机 8767](http://127.0.0.1:8767/)。启动后保持断开，顶栏列出已配置的来源。[Isaac 配置](isaac.md) 与真机相互独立。仅查看姿态和反馈可先使用下面的命令，替换控制器地址和完整设备编号。
 
 ```bash
-uv run --locked tron2-studio --studio-sources --read-only \
+uv run --locked tron2-gui --studio-sources --read-only \
   --robot-host "$ROBOT_HOST" --robot-id "$ROBOT_ID"
 ```
 
@@ -17,11 +17,11 @@ uv run --locked tron2-studio --studio-sources --read-only \
 | 相机 / RGB-D → 增强点云 / Enhanced | 真机默认开启。可切回「原始点云 / Original」对比，高清档优先采样双手和黄色目标附近 |
 | 目标位姿 / TCP pose | 单臂及双臂规划允许夹指与模型桌面沿竖直方向重叠至 6 cm。夹爪基座、腕部、相机、支架、其他障碍物和自碰撞仍按原几何检查 |
 | 场景 / Scene → 真机桌面 / Robot table | 从深度更新、手动编辑，或同时关闭显示和碰撞。图层里的显示开关只影响渲染 |
-| 双臂待命 / Prepare、双臂下垂 / Park | 直接使用实测关节角，超出规划范围也可点。直达用 MoveJ，需绕行时保留避碰路径。头部和夹爪保持当前值 |
+| 双臂待命 / Prepare、双臂下垂 / Park | 直接使用实测关节角，超出规划范围也可点。按示教器原顺序执行。待命与下垂互切必经侧展，多段用 ServoJ，仅剩一段且无需绕行时用 MoveJ。头部和夹爪保持当前值 |
 | 夹指贴桌时复位 / Lift clear | 点「双臂预设」中的 Prepare 或 Park。仅夹指与桌面已有的模型重叠不超过 6 cm 时，先尝试竖直抬离，再走预设路径。若桌高有误，可在「场景」更新。直接关节指令仍按原桌面检测 |
 | 真机 → 目标关节 → 执行关节 / MoveJ | 输入 J1–J7，点击后一次下发。单臂保留另一臂的最新实测角度。双臂模式需要分别设置两臂，点击「执行双臂」发送一条 MoveJ |
 | 执行路径 / Run path | 单臂或双臂在工作空间规划成功后，向当前来源发送所选路径。直连用 MoveJ，多段用 ServoJ，结束后同步实测停点 |
-| 关节示教 / Teach | 修改关节目标，回工作空间检查并执行规划。仿真另支持直接应用示教姿态 |
+| 目标关节 / Joint angles | 在工作空间直接编辑所选手臂的 J1–J7 |
 
 **真机关节直达。** 想只调整某个关节时，先点「使用起点角度」读取真机实测值，再改所需关节。手填目标不做逆解或绕行规划。滑块范围仅供参考，数字框保留你输入的角度。下发前用实测姿态检查直达段碰撞，发现碰撞会显示原因并停止。目标关节限位由 MoveJ 判定，控制器拒绝时显示返回信息。需要规划时可点「重新求逆解」或编辑目标位姿。
 
@@ -33,12 +33,25 @@ uv run --locked tron2-studio --studio-sources --read-only \
 
 <a id="runtime"></a>
 
-## 同时连接两种来源
+## 配置真机与仿真来源
+
+同一次启动可以配置两种来源，顶栏一次选用一路。默认仿真和真机连接都无需在桌面端安装主控升级包。**没有标定时可先运行本页开头的只读命令。** 完整接入需要下列文件，设备专属文件不会随仓库发布。
+
+| 变量 | 含义 |
+| --- | --- |
+| `ROBOT_HOST` / `ROBOT_ID` | 主控地址与完整设备编号。标定包的 `robot_accid` 必须与编号一致 |
+| `CAMERA_HOST` | 能以 SSH 登录相机电脑的 `user@host`，仅真机视频需要 |
+| `CALIBRATION_ROOT` | 本地标定项目根目录，包含 `sp_vision/configs/` 下的 `head_config.json`、`wrist_left_config.json`、`wrist_config.json` 和这些配置引用的装配 URDF |
+| `BUNDLE` | 本地 `calibration_bundle.json` 的完整路径。保留头部、左右腕三组 `intrinsics_file` 和 `extrinsics_file` 相对路径，加载时会复核内外参和标定结果 |
+| `ISAAC_HOST` / `ISAAC_ROOT` | 仿真主机 SSH 别名或地址，以及该主机上 RoboDojo 的绝对路径 |
+
+详见[标定加载器](../src/tron2_pose_studio/calibration.py)和[仿真端相机配置](../integrations/robodojo/README.md)。仅有机器人模型或主控固件无法替代标定。
+
 
 下例同时配置两种来源。仅用真机时，去掉最后一行的 Isaac 参数和上一行末尾的续行符。准备匹配的标定包、标定目录和 SSH 主机，模型可用默认缓存。示例从只读模式启动。需要真机执行时将 `--read-only` 换为 `--enable-motion`。
 
 ```bash
-uv run --locked --extra camera tron2-studio \
+uv run --locked --extra camera tron2-gui \
   --studio-sources --read-only \
   --robot-id "$ROBOT_ID" --robot-host "$ROBOT_HOST" --camera-host "$CAMERA_HOST" \
   --calibration-root "$CALIBRATION_ROOT" --bundle "$BUNDLE" \

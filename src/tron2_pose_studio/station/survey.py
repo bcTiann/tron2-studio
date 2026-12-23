@@ -8,6 +8,7 @@ import numpy as np
 
 from .comparison import Reference
 from .mapview import MapView
+from .yaw_scan import YawScan
 from .metrics import METRICS
 from .scan import BITS, REGIONS, Layout, Scan
 
@@ -26,6 +27,8 @@ class Survey:
         self.locks = {"xyz": True, "xy": True, "point": True}
         self.options = {
             "layer": "B",
+            "yawMode": "path",
+            "numbers": True,
             "radius": 11,
             "opacity": 78,
             "slices": (),
@@ -55,7 +58,7 @@ class Survey:
             self.future.cancel()
             self.future = None
 
-    def sync(self, task, cm, teach):
+    def sync(self, task, cm, teach, user_pyr=None):
         self.center = cm
         self.teach = teach
         if teach or self.grid.space == "point":
@@ -66,13 +69,21 @@ class Survey:
             return
         # XYZ translation is a selection. An XY plane depends only on grasp height.
         layout = replace(self.grid, height=round(float(cm[2]), 8) if self.grid.space == "xy" else None)
-        task = replace(task, pyr=tuple(round(float(x), 9) for x in task.pyr))
+        pyr = task.pyr
+        if layout.yaw:
+            # At vertical pitch, decomposing the matrix merges roll into yaw.
+            p, _, r = task.pyr if user_pyr is None else user_pyr
+            pyr = (p, 0, r)
+        task = replace(task, pyr=tuple(round(float(x), 9) for x in pyr))
         ref = self.reference if layout.comparison else None
         if self.job and (self.job.task, self.job.layout, self.job.reference) == (task, layout, ref):
             return
         self.stop()
         self.serial += 1
-        self.job = Scan(self.folder, task, layout, cm, self.options["slices"], ref)
+        scan_type = YawScan if layout.yaw else Scan
+        self.job = scan_type(self.folder, task, layout, cm, self.options["slices"], ref)
+        if layout.yaw:
+            self.job.filter(self.options["yawMode"])
         self.deadline = monotonic() + DELAY
 
     def tick(self, dragging):
@@ -103,7 +114,21 @@ class Survey:
 
     def action(self, command, value, uid):
         g = self.grid
-        if command == "space" and value in ("point", "xy", "xyz"):
+        if command == "yaw":
+            space = "xy" if g.space == "point" else g.space
+            self.grid = replace(g, space=space, steps=self.spacing[space], yaw=not g.yaw,
+                                analysis=False, comparison=False, paths=not g.yaw)
+            self.options["layer"] = "C" if self.grid.yaw else "B"
+        elif command == "yawMode" and g.yaw and value in ("end", "direct", "path"):
+            self.options["yawMode"] = value
+            if self.job:
+                self.job.filter(value)
+        elif g.yaw and command in ("compare", "reference", "layer", "paths", "detour"):
+            return
+        elif command == "space" and value in ("point", "xy", "xyz"):
+            if value == "point" and g.yaw:
+                g = replace(g, yaw=False, paths=False)
+                self.options["layer"] = "B"
             self.grid = replace(g, space=value, steps=self.spacing.get(value, g.steps))
             if value != "xyz":
                 self.show_box = False
@@ -169,7 +194,7 @@ class Survey:
             self.options[command] = value
         elif command == "slice" and type(value) is int and value in (0, 1, 2):
             self.options["slices"] = tuple(sorted(set(self.options["slices"]) ^ {value}))
-        elif command in ("miss", "envelope"):
+        elif command in ("miss", "envelope", "numbers"):
             self.options[command] = not self.options[command]
         elif command == "control" and self.job:
             if value == "pause":
@@ -199,6 +224,8 @@ class Survey:
         self.view.paint(j, self.center, self.options)
         return dict(
             scale=self.view.scale,
+            yaw=g.yaw,
+            yawInfo=j.detail() if j and j.layout.yaw else None,
             space=g.space,
             steps=g.steps,
             region=next((k for k, bounds in REGIONS.items() if (g.low, g.high) == bounds), "custom"),

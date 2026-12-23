@@ -1,4 +1,4 @@
-"""Batched IK on a Studio snapshot. Collision scratch is reused serially per request."""
+"""Batched IK on a Tron2 GUI snapshot. Collision scratch is reused serially per request."""
 
 import os
 from dataclasses import replace
@@ -123,7 +123,7 @@ class Geometry:
             or not np.array_equal(req["bounds"], [self.lo, self.hi])
             or req["wrist"] != R
         ):
-            raise ValueError("Studio model or profile mismatch")
+            raise ValueError("Tron2 GUI model or profile mismatch")
         objects = tuple(Obstacle(**{k: tuples(v) for k, v in o.items()}) for o in req["objects"])
         self.world, self.pool, self.ptrs = scene(*tuples(req["scene"]), objects, *tuples(req["contact"]))
         w = self.world

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import re
 import shlex
 import struct
@@ -48,9 +49,13 @@ def launch(host, root, task="stack_blocks"):
         raise ValueError("Unsupported RoboDojo task")
     if not re.fullmatch(r"(?:[\w.]+@)?[\w][\w.-]*", host) or not root.startswith("/"):
         raise ValueError("Expected SSH host and absolute RoboDojo directory")
+    shared = os.getenv("TRON2_ISAAC_SHARED_GPU", "")
+    if shared and not re.fullmatch(r"[0-9]+", shared):
+        raise ValueError("TRON2_ISAAC_SHARED_GPU must be a GPU index")
     worker = (HERE / "isaac_worker.py").read_bytes()
     script = (
         f"cd {shlex.quote(root)} || exit 1\nsize={len(worker)}\ntask={shlex.quote(task)}\n"
+        f"shared_gpu={shared}\n"
         + (HERE / "isaac.sh").read_text()
     )
     command = [
@@ -257,7 +262,7 @@ def route_rows(station, pose):
 
 def preset_rows(scene, name, limits, percent, cancel):
     """Plan both arms from measured joints, independent of the workspace IK goal."""
-    from .quick_poses import SPREAD, choose_path
+    from .quick_poses import SPREAD, choose_path, preset_samples
     from .timing import parameterize
 
     # On the 9 cm table edge, the stock spread-to-Park segment can clip the
@@ -266,9 +271,8 @@ def preset_rows(scene, name, limits, percent, cancel):
     via[[0, 7]] = np.deg2rad(10)
     path, _ = choose_path(scene, name, cancel, limits=limits, via=via)
     route = parameterize(path)[0].scaled(percent)
-    times = np.arange(1, int(np.ceil(route.duration / DT)) + 1) * DT
-    rows = route.sample(np.minimum(times, route.duration))[0]
-    return rows, "MoveJ" if len(path) == 2 else "ServoJ", route.duration
+    _, rows = preset_samples(route)
+    return rows[1:], "MoveJ" if len(path) == 2 else "ServoJ", route.duration
 
 
 def split_axes(packet):
@@ -300,6 +304,7 @@ class Isaac:
         self.layout = self.layouts = 0
         self.stream = self.episode = 0
         self.transition = "start"
+        self.gpu_unavailable = False
         self.request = Event()
         self.request.set()
         self.cal, self.post = cal, post
@@ -351,7 +356,8 @@ class Isaac:
                 self.read_task(stream)
             except Exception:
                 if not self.stop.is_set() and stream == self.stream:
-                    logger.exception("Isaac session ended")
+                    if not self.gpu_unavailable:
+                        logger.exception("Isaac session ended")
                     self.post("_lost", stream)
 
     def read_video(self, stream, path, ended):
@@ -417,6 +423,7 @@ class Isaac:
             self.frame_count = self.frame_bytes = self.frame_lag = 0
             start = None
             states = 0
+
             while not self.stop.is_set() and stream == self.stream:
                 h, data = receive(p.stdout)
                 if data:
@@ -468,6 +475,8 @@ class Isaac:
                 except subprocess.TimeoutExpired:
                     p.terminate()
                     p.wait()
+                if stream == self.stream and reader is None and p.returncode == 75:
+                    self.gpu_unavailable = True
                 self.process = None
 
     def transmit(self, msg):
@@ -718,6 +727,7 @@ class Isaac:
             layout=self.layout,
             layouts=self.layouts,
             transition=self.transition,
+            gpuUnavailable=self.gpu_unavailable,
             busy=self.busy,
             preset=self.preset,
             planning=self.planning is not None,
@@ -782,6 +792,7 @@ class Isaac:
         self.status = "starting"
         if restart:
             self.stream += 1
+            self.gpu_unavailable = False
             self.episode = self.layout = self.layouts = 0
             self.task, self.command, self.source = task, command, source
             previous = self.process

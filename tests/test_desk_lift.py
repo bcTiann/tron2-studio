@@ -16,7 +16,7 @@ from tron2_pose_studio.station.desk_lift import check_lift, contacts, depth, lif
 
 if find_spec("ompl"):
     from tron2_pose_studio.station.dual import PairWorld
-    from tron2_pose_studio.station.quick_poses import GOALS, prepare_preset, preset_plan
+    from tron2_pose_studio.station.quick_poses import GOALS, SPREAD, prepare_preset, preset_plan
 
 # Rounded feedback reproducing the left jaw resting ~5.95 mm inside the model desk.
 TOUCH = (
@@ -51,6 +51,13 @@ class DeskLiftTests(TestCase):
                 np.testing.assert_array_equal(clear[7:], self.start[7:])
                 self.assertTrue(w.valid(clear))
                 cmd, _ = prepare_preset(plan, self.scene, Pose(TOUCH, (94, 94)))
+                if name == "park":
+                    retract = clear.copy()
+                    retract[0] -= 0.30
+                    retract[3] = -0.8
+                    stop = np.flatnonzero(np.all(cmd[:, :14] == retract, axis=1))[0]
+                    spread = np.flatnonzero(np.all(cmd[:, :14] == SPREAD, axis=1))[0]
+                    self.assertLess(stop, spread)
                 np.testing.assert_allclose(cmd[0], TOUCH)
                 np.testing.assert_allclose(cmd[-1, :14], GOALS[name], atol=1e-8)
                 self.assertTrue(np.all(cmd[:, 14:] == TOUCH[14:]))
@@ -82,3 +89,18 @@ class DeskLiftTests(TestCase):
         path = lift_path(w, self.start, scene.height)
         self.assertGreater(len(path), 2)
         self.assertTrue(w.valid(path[-1]))
+
+    def test_lift_near_coupled_wrist_limit(self):
+        # A vertical lift with independent joint bounds alone exceeds the
+        # wrist budget. A different shoulder/elbow solution clears the desk.
+        start = (-0.5015, 0.9747, -0.9611, -1.3834, -0.2917, 0.4233, -1.111, *TOUCH[7:])
+        scene = replace(self.scene, start=start)
+        w = PairWorld(Task(scene, limits=CURRENT))
+        self.assertTrue(w.within(start[:14]))
+        self.assertTrue(contacts(w, np.array(start[:14])))
+        path = np.asarray(lift_path(w, np.array(start[:14]), scene.height))
+        self.assertGreater(len(path), 1)
+        self.assertTrue(w.within(path).all())
+        np.testing.assert_array_equal(path[:, 7:], np.tile(start[7:14], (len(path), 1)))
+        self.assertTrue(w.valid(path[-1]))
+        check_lift(w, path, scene.height)

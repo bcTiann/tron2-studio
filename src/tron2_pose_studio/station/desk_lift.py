@@ -2,7 +2,7 @@
 
 import mujoco as mj
 import numpy as np
-from scipy.optimize import least_squares
+from scipy.optimize import LinearConstraint, least_squares, minimize
 
 from ..reach.world import JAW_SIDE, MAX_JAW_OVERLAP_M, SLICES, samples
 from .timing import CHECK_STEP
@@ -75,12 +75,36 @@ def _lift_arm(world, side, start, rise, count):
         mj.mj_kinematics(world.m, world.d)
         return np.r_[wrist.xpos - target, 0.1 * (wrist.xmat - orientation), 0.005 * (q - prev)]
 
+    def cost(q):
+        e = error(q)
+        return e @ e
+
     for dz in np.linspace(0, rise, count + 1)[1:]:
         target = origin + [0, 0, dz]
-        fit = least_squares(error, np.clip(prev, *bounds), bounds=bounds, max_nfev=40)
-        if np.linalg.norm(fit.fun[:3]) > 0.002 or np.linalg.norm(fit.fun[3:12]) > 0.003:
+        candidate = least_squares(error, np.clip(prev, *bounds), bounds=bounds, max_nfev=40).x
+        limit = world.limits.wrist
+        if limit is not None and np.abs(candidate[5:]).sum() > limit:
+            # The box-constrained solution may spend more wrist travel than is
+            # available. Redistribute the lift over all seven joints. The two
+            # strips |J6 +/- J7| <= limit describe the full wrist diamond.
+            axes = np.zeros((2, 7))
+            axes[:, 5:] = ((1, 1), (1, -1))
+            candidate = minimize(
+                cost,
+                candidate,
+                method="SLSQP",
+                bounds=list(zip(*bounds, strict=True)),
+                constraints=LinearConstraint(axes, -limit, limit),
+                options={"ftol": 1e-13, "maxiter": 100},
+            ).x
+        residual = error(candidate)
+        if (
+            not np.isfinite(residual).all()
+            or np.linalg.norm(residual[:3]) > 0.002
+            or np.linalg.norm(residual[3:12]) > 0.003
+        ):
             raise ValueError("No vertical lift found")
-        prev = fit.x
+        prev = candidate
         yield prev
 
 

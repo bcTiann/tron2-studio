@@ -1,4 +1,4 @@
-"""RoboDojo side of Studio's SSH connection. Run only inside Isaac Lab."""
+"""RoboDojo side of Tron2 GUI's SSH connection. Run only inside Isaac Lab."""
 
 import json
 import os
@@ -388,7 +388,7 @@ def reset_episode(env, bot, layout):
 
 
 def reset_studio_scene(env, layout_index=0):
-    """Omit the external camera stand from this Studio session's saved layout."""
+    """Omit the external camera stand from this Tron2 GUI session's saved layout."""
     seeds = env.seed_manager
     if type(layout_index) is not int or not 0 <= layout_index < len(seeds.seed_list):
         raise ValueError("Invalid RoboDojo layout index")

@@ -126,7 +126,6 @@ body #root {
     .limit,
     #solutions,
     .legend,
-    #timeline,
     .legend > span,
     #help p
   ) {
@@ -361,9 +360,6 @@ body #root {
   width: 282px;
   padding: 6px 12px;
 }
-#studio #summary.raised {
-  bottom: 88px;
-}
 #studio #indicator {
   width: 100%;
   justify-content: flex-start;
@@ -434,16 +430,6 @@ body #root {
 }
 #studio .legend > span:nth-child(3):before {
   background: #489dfa;
-}
-#studio #timeline {
-  left: 18px;
-  right: 18px;
-  bottom: 16px;
-  gap: 14px;
-  padding: 6px 16px;
-}
-#studio #timeline input {
-  flex: 1;
 }
 #studio #toast {
   top: 16px;
@@ -649,7 +635,6 @@ body #root {
   background: var(--accent);
   color: var(--bg);
 }
-#studio #fk button,
 #studio #saveBar button {
   width: 100%;
 }
@@ -862,15 +847,6 @@ body #root {
   #studio #summary .legend {
     display: none;
   }
-  #studio #timeline {
-    left: 4px;
-    right: 4px;
-    bottom: 4px;
-    padding: 2px 6px;
-  }
-  #studio #summary.raised {
-    bottom: 56px;
-  }
   #studio footer {
     padding-block: 6px;
   }
@@ -1025,11 +1001,13 @@ body #root {
     left: auto;
     right: 8px;
   }
-  #studio #summary.raised {
-    bottom: 60px;
-  }
 }
 /* Sampling controls float independently of the pose editor. */
+#studio #scanScope {
+  color: var(--accent);
+  font-size: 12px;
+  padding: 4px 6px 2px;
+}
 #studio #survey {
   top: 18px;
   right: 18px;
@@ -1225,27 +1203,9 @@ body #root {
 #studio #actions:has(button[data-key="plan"]:not([hidden])) small {
   font-size: 10px;
 }
-#studio #timeline {
-  gap: 5px;
-  padding: 6px 10px;
-}
-#studio #timeline output {
-  font-size: 12px;
-  margin: 0 5px;
-}
-#studio #timeline button.active,
-#studio #play {
-  color: var(--accent);
-}
-#studio #seek {
-  margin-inline: 5px;
-}
-#studio #seek:focus {
-  outline: none;
-}
 #studio #curves {
   right: 18px;
-  bottom: 88px;
+  bottom: 16px;
   padding: 12px 16px;
   width: min(470px, calc(100% - 345px));
   z-index: 3;
@@ -1289,15 +1249,6 @@ body #root {
   #studio .toolbar button.square {
     width: 30px;
   }
-  #studio #timeline {
-    gap: 1px;
-  }
-  #studio #timeline .square {
-    width: 26px;
-  }
-  #studio #time {
-    max-width: 85px;
-  }
   #studio #curves {
     width: min(400px, 95%);
   }
@@ -1325,28 +1276,6 @@ body #root {
     padding: 4px 6px;
   }
   #studio #progress small {
-    display: none;
-  }
-  #studio #timeline {
-    gap: 1px;
-    bottom: 4px;
-    left: 4px;
-    right: 4px;
-    padding: 3px;
-  }
-  #studio #timeline button {
-    padding: 2px 3px;
-  }
-  #studio #timeline button.square {
-    width: 24px;
-  }
-  #studio #timeline output {
-    font-size: 10px;
-    max-width: 80px;
-    margin: 0;
-  }
-  #studio #timeline [data-val="-2"],
-  #studio #timeline [data-val="2"] {
     display: none;
   }
   #studio #curves {
@@ -1538,12 +1467,6 @@ body #root {
 }
 #studio #offline.live i {
   background: var(--accent);
-}
-#studio #restore button {
-  width: 100%;
-  color: var(--accent);
-  margin-top: 6px;
-  font-size: 12px;
 }
 #studio #hardwareNote {
   color: var(--dim);
@@ -2112,24 +2035,15 @@ body #root {
   }
 }
 
-#studio #seek {
-  min-width: 32px;
-  width: 0;
-}
-#studio .timingButton {
-  background: var(--on);
-  color: var(--accent);
-  padding-inline: 12px;
-}
 #studio #timing {
   right: 18px;
-  bottom: 86px;
+  bottom: 16px;
   width: min(390px, calc(100% - 32px));
   z-index: 5;
   padding: 16px;
   display: grid;
   gap: 13px;
-  max-height: calc(100% - 104px);
+  max-height: calc(100% - 32px);
   overflow: auto;
 }
 #studio #timing #eta {
@@ -2182,17 +2096,7 @@ body #root {
   padding: 6px;
   border-radius: 6px;
 }
-@media (max-width: 950px) {
-  #studio #timeline [data-val="-2"],
-  #studio #timeline [data-val="2"] {
-    display: none;
-  }
-}
 @media (max-width: 540px) {
-  #studio #timeline [data-key="jump"],
-  #studio #timeline [data-key="loop"] {
-    display: none;
-  }
   #studio #timing {
     right: 6px;
     bottom: 64px;
@@ -2292,7 +2196,7 @@ body #root {
 #studio .stopSim small {
   color: #fff;
 }
-#studio.executing :is(#summary, #survey, #timeline, #curves, #timing, #modes),
+#studio.executing :is(#summary, #survey, #curves, #timing, #modes),
 #studio.executing aside > :not(#monitor) {
   display: none !important;
 }
@@ -2695,7 +2599,7 @@ body.paper #studio #simJoints .simRow > :nth-child(3) {
   #studio header #offline[data-val="camera"] { justify-self: start; margin-right: 0; }
 }
 
-/* Keep the canvas and the Studio overlays in the same unobscured rectangle. */
+/* Keep the canvas and the Tron2 GUI overlays in the same unobscured rectangle. */
 body:has(#feedRail:not([hidden])) {
   --rail: min(21vw, 350px, calc((100dvh - var(--bar) - 104px) * 4 / 9 + 16px));
   --strip: 0px;
@@ -2822,9 +2726,6 @@ body:has(#feedRail:not([hidden])) #root {
   #studio main .toolbar { gap: 0; padding: 3px; }
   #studio main .toolbar button.square { width: 26px; }
   #studio main .toolbar button:not(.square) { padding-inline: 4px; }
-  #studio main #timeline { gap: 2px; left: 5px; right: 5px; padding-inline: 4px; }
-  #studio main #timeline button.square { width: 24px; }
-  #studio main #time { max-width: 72px; }
 }
 @container (max-height: 360px) {
   #studio main .toolbar { max-height: calc(100% - 66px); overflow-y: auto; scrollbar-width: thin; }
@@ -3068,11 +2969,18 @@ body:has(#feedRail:not([hidden])) #root {
 #studio aside > footer:has(#isaacPanel:not([hidden])) #estimate { display:none; }
 #studio aside > footer #actions button { padding:6px 3px; min-height:30px; }
 #studio aside > footer #actions button small { display:none; }
-#studio aside > footer #actions button:disabled[data-key=adopt] { display:none; }
 #studio aside > footer #actions button:only-child { flex:1; }
 #studio #isaacPanel { border:none; padding:0; display:flex; flex-direction:column; }
 #studio #isaacPanel #executeRow { order:2; gap:8px; }
 #studio #isaacPanel #executeRow button { height:46px; border-radius:8px; }
+#studio #pathTime {
+  background: var(--on);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#studio #isaacPanel #executeRow #pathTime { flex: 0 0 72px; padding: 2px 4px; }
+#studio #isaacPanel #executeRow #pathTime small { display: block; margin: 0; font-size: 10px; }
 #studio #isaacPanel #executeRow button.primary { flex:1.65; font-size:15px; font-weight:700; }
 #studio #isaacPanel #executeRow button.primary:enabled:hover { background:color-mix(in srgb,var(--accent) 85%,white); }
 #studio #isaacPanel #isaacNote { font-size:12px; text-align:center; margin:8px 0; }
@@ -3195,3 +3103,73 @@ body:has(#feedRail:not([hidden])) #root {
 #studio #editorScroll #targetSwitch button { min-width:0; flex:1 1 0; padding-inline:2px; }
 #studio #editorScroll #targetSwitch .bi { display:block; line-height:1.14; }
 #studio #editorScroll #targetSwitch small { display:block; margin:1px 0 0; font-size:10px; }
+
+/* Workspace yaw coverage, independent of pose editing. */
+#studio #survey .yawToggle {
+  flex: none;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+#studio #yawReadout {
+  flex: none;
+  padding: 6px;
+  font-size: 12px;
+}
+#studio #yawReadout .seg {
+  margin-top: 6px;
+}
+#studio #yawReadout button {
+  font-size: 12px;
+  padding: 4px;
+}
+#studio .yawRamp, #studio .yawLegend {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+  margin-top: 6px;
+}
+#studio .yawRamp i {
+  flex: 1;
+  height: 5px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #465c76, #5774d6 4%, #2ec8af 50%, #fbc95a);
+}
+#studio #yawDetail {
+  margin-top: 5px;
+}
+#studio .yawAngles {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
+  margin-top: 6px;
+}
+#studio .yawAngles span {
+  padding: 4px 0;
+  text-align: center;
+  background: var(--box);
+  border-radius: 4px;
+  color: var(--dim);
+}
+#studio .yawAngles .direct, #studio .yawLegend b {
+  background: var(--on);
+  color: var(--accent);
+  font-weight: 650;
+}
+#studio .yawAngles .via, #studio .yawLegend em {
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 13%, var(--panel));
+  font-weight: 650;
+}
+#studio .yawAngles .uncertain, #studio .yawLegend i {
+  color: #b48bfa;
+  text-decoration: underline dotted;
+}
+#studio .yawLegend span { margin-left: auto; }
+#studio #yawReadout .yawRamp button {
+  padding: 2px 5px;
+  font-size: 11px;
+}
+#studio .yawRamp small { display: none; }
+#studio #yawDetail .line b { font-size: 12px; }
+#studio #yawDetail .line strong { font-size: 14px; color: var(--accent); }

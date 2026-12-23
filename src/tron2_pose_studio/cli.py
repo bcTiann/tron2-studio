@@ -1,4 +1,4 @@
-"""TRON2 Studio · Local DACH TRON2A workspace and teach pendant."""
+"""Tron2 GUI · Local DACH TRON2A workspace and teach pendant."""
 
 import argparse
 import os
@@ -102,19 +102,19 @@ def parse_options(argv=None):
     parser.add_argument(
         "--reach-snapshot", type=Path, help="Replay a local controller feedback record in offline Reach"
     )
-    parser.add_argument("--studio", action="store_true", help="TRON2 Studio workspace and teach pendant")
+    parser.add_argument("--studio", action="store_true", help="Tron2 GUI workspace and teach pendant")
     parser.add_argument(
         "--presets-without-table",
         action="store_true",
         help="Table-free test rig: omit the virtual table for fixed arm presets only",
     )
     vision = parser.add_mutually_exclusive_group()
-    vision.add_argument("--rgbd-snapshot", type=Path, help="Calibrated Cap-X snapshot for offline Studio")
-    vision.add_argument("--rgbd-profile", type=Path, help="Cap-X read-only ROS camera profile for Studio")
+    vision.add_argument("--rgbd-snapshot", type=Path, help="Calibrated Cap-X snapshot for offline Tron2 GUI")
+    vision.add_argument("--rgbd-profile", type=Path, help="Cap-X read-only ROS camera profile for Tron2 GUI")
     vision.add_argument("--isaac-host", help="SSH host for the isolated RoboDojo simulation")
     parser.add_argument("--isaac-root", help="Absolute RoboDojo-TRON2 path on the SSH host")
     parser.add_argument(
-        "--isaac-task", choices=ISAAC_TASKS, help="RoboDojo scene for Isaac Studio (default: stack_blocks)"
+        "--isaac-task", choices=ISAAC_TASKS, help="RoboDojo scene for Isaac Lab (default: stack_blocks)"
     )
     parser.add_argument("--reach-cache", type=Path, default=Path("output/reach"))
     parser.add_argument("--port", type=int, default=8767, help="Local UI port")
@@ -133,7 +133,7 @@ def parse_options(argv=None):
     parser.add_argument(
         "--studio-sources",
         action="store_true",
-        help="Switchable Studio. Starts disconnected, never contacts hardware on launch.",
+        help="Switchable sources. Starts disconnected, never contacts hardware on launch.",
     )
     parser.add_argument("--planner-host", help="Optional SSH host for offline MoveP / MoveL")
     parser.add_argument("--planner-root", help="Absolute RoboDojo root for the offline planner")
@@ -145,7 +145,7 @@ def parse_options(argv=None):
             parser.error("Use --studio with --planner-host and absolute --planner-root together")
     if args.studio_sources:
         if not args.studio or args.rgbd_profile or args.rgbd_snapshot:
-            parser.error("--studio-sources requires Studio without a replay or live profile")
+            parser.error("--studio-sources requires Tron2 GUI without a replay or live profile")
         if args.robot_host or args.camera_host:
             if not (args.robot_host and args.robot_id and (args.enable_motion or args.read_only)):
                 parser.error("Robot source requires host, ID and explicit SDK mode")
@@ -188,7 +188,7 @@ def parse_options(argv=None):
         ):
             parser.error("--studio requires --offline or explicit mode, controller host and ID")
         if args.enable_motion and not args.bundle:
-            parser.error("Studio motion requires matching local calibration")
+            parser.error("Tron2 GUI motion requires matching local calibration")
         args.reach = True
     if (
         args.reach
@@ -288,7 +288,7 @@ def main(argv=None):
     import viser
 
     server = viser.ViserServer(
-        host="127.0.0.1", port=args.port, label="TRON2 Studio" if args.studio else "TRON2 Pose Studio"
+        host="127.0.0.1", port=args.port, label="Tron2 GUI" if args.studio else "Tron2 GUI · Classic"
     )
     studio = None
     try:

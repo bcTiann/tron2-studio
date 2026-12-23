@@ -99,7 +99,7 @@ function guardCameraKeys(signal) {
 }
 const stopCameraKeys = guardCameraKeys(lifecycle.signal);
 ws.addEventListener("close", stopCameraKeys, {signal:lifecycle.signal});
-document.title = "TRON2 Studio";
+document.title = "Tron2 GUI";
 const get = (id) => host.querySelector("#" + id);
 const all = (sel) => Array.from(host.querySelectorAll(sel));
 const send = (key, value = null) => {
@@ -243,24 +243,6 @@ const row = (
 <input type="range" step="any" aria-label="${label.replace("|", " ")}">
 <button class="nudge" data-dir="1" aria-label="增加 Increase">+</button>
 <input id="${key}n${i}" type="number" step="any"><em>${unit}</em></div>`;
-const jointGroup = (title, start, n) =>
-  '<details id="group' +
-  start +
-  '"><summary>' +
-  bi(title) +
-  icon("down") +
-  "</summary>" +
-  Array.from({ length: n }, (_, i) =>
-    row(
-      "joint",
-      i + start,
-      joints[start === 14 ? 7 + i : i],
-      start === 14 ? "H" + (i + 1) : "J" + (i + 1),
-      "°",
-    ),
-  ).join("") +
-  (n === 7 ? '<div class="budget" id="budget' + start + '"></div>' : "") +
-  "</details>";
 const sideButtons = group("side", [
   ["left", "左臂|Left arm"],
   ["right", "右臂|Right arm"],
@@ -437,8 +419,15 @@ const mapPanel = `
   ["xy", "平面|XY plane"],
   ["xyz", "空间|XYZ volume"],
 ])}
-${square("toggle", "scanPanel", "扫描设置|Scan settings", "tune")}</div>
+${mapButton("yaw", "", "偏航|Yaw", "", "yawToggle")}${square("toggle", "scanPanel", "扫描设置|Scan settings", "tune")}</div>
+<div id="scanScope" hidden></div>
 <button id="progress" data-key="toggle" data-val="scanPanel"></button>
+<div id="yawReadout" hidden>
+<div class="line"><strong id="yawPose"></strong><small>Yaw · Δ15°</small></div>
+${mapTabs("yawMode", [["end", "终点|Endpoint"], ["direct", "直连|Direct"], ["path", "含绕行|All paths"]])}
+<div class="yawRamp"><span>0</span><i></i><span>24</span>${mapButton("numbers", "", "数字|Counts")}</div>
+<div id="yawDetail"></div>
+</div>
 <div id="diffBar" hidden></div><div id="scanPanel" hidden>
 ${section("扫描范围|Scan region")}
 ${mapTabs("region", [
@@ -456,13 +445,13 @@ ${mapTabs("slice", [
   [0, "横向|YZ"],
 ])}
 <small id="samplePlane"></small></div>
-${section("判定条件|Reachability test")}
+<div id="fixedTest">${section("判定条件|Reachability test")}
 ${mapTabs("layer", [
   ["A", "关节限位|Joint limits"],
   ["B", "终点无碰撞|Clear endpoint"],
   ["C", "找到路径|Path found"],
 ])}
-${measureUI}<div id="mapNote"></div><div id="detour">${mapButton("detour", "", "查看绕行点|Show detour")}</div>
+${measureUI}<div id="mapNote"></div><div id="detour">${mapButton("detour", "", "查看绕行点|Show detour")}</div></div>
 <div class="line controls">${mapButton("control", "pause", "暂停|Pause")}${mapButton("control", "resume", "继续|Resume")}${mapButton("control", "cancel", "取消|Cancel")}</div>
 <details><summary>${bi("显示选项|Display")}${icon("down")}</summary>
 ${tween("opacity", "不透明度|Opacity", 5, 100)}${tween("radius", "点半径|Point radius", 1, 35)}
@@ -493,16 +482,8 @@ const quantities = [
   "加速度|Acceleration · °/s²",
   "加加速度|Jerk · °/s³",
 ];
-const timeline = `<div id="timeline" class="glass" hidden>
-<button data-key="play" id="play"></button>
-${square("jump", "-2", "上一关键帧|Previous waypoint", "prev")}${square("jump", "-1", "上一帧|Previous frame", "back")}
-<input type="range" id="seek" min="0" max="1" step=".001" aria-label="轨迹进度 Playback position">
-${square("jump", "1", "下一帧|Next frame", "next")}${square("jump", "2", "下一关键帧|Next waypoint", "nextFrame")}
-<output id="time"></output><button data-key="rate" id="rate" title="播放速度 · Playback speed"></button>
-${square("loop", "", "循环播放|Loop", "repeat")}${square("toggle", "curves", "关节曲线|Joint curves", "chart")}
-${button("toggle", "timing", "轨迹 50%|Trajectory", "", "timingButton")}</div>
-<div id="timing" class="glass" hidden>
-<div class="line"><strong>${bi("轨迹速度|Trajectory speed")}</strong><output id="eta"></output>${square("toggle", "timing", "关闭|Close", "close")}</div>
+const trajectoryPanels = `<div id="timing" class="glass" hidden>
+<div class="line"><strong>${bi("轨迹速度|Trajectory speed")}</strong><output id="eta"></output>${square("toggle", "curves", "关节曲线|Joint curves", "chart")}${square("toggle", "timing", "关闭|Close", "close")}</div>
 <div class="buttons">${[10, 25, 50, 75, 100].map((n) => button("scale", String(n), n + "%")).join("")}</div>
 <div class="line" id="review"></div>
 <div id="peakTitle" class="line"></div><div id="extrema"></div>
@@ -525,8 +506,8 @@ const types = {
 const notes = {
   free: "从上一段终点规划到黄色夹爪，可绕行|Plan from the previous end to the target, with detours",
   linear: "沿直线到目标抓取点，姿态同步插值|Straight grasp path with orientation interpolation",
-  joint: "直达所选关节解或示教姿态|Use the selected IK or taught arm angles",
-  head: "记录示教的头部俯仰和偏航|Capture taught head pitch and yaw",
+  joint: "使用所选关节角|Use selected joint angles",
+  head: "记录头部俯仰和偏航|Capture head pitch and yaw",
   gripper: "当前侧夹爪开度|Selected gripper opening · %",
   wait: "停留时间|Pause duration · s",
 };
@@ -577,8 +558,8 @@ const linkDialog = dialog(
 );
 
 host.innerHTML = `
-<header><strong><i>${icon("robot")}</i>TRON2 <span>Studio</span></strong>
-<nav>${button("page", "workspace", "工作空间|Workspace", "cube")}${button("page", "teach", "关节示教|Teach", "tune")}${button("drawer", "", "任务|Tasks", "path")}${button("lab", "world", "场景|Scene", "cube")}${button("lab", "camera", "相机|RGB-D", "camera")}</nav>
+<header><strong><i>${icon("robot")}</i>Tron2 <span>GUI</span></strong>
+<nav>${button("page", "workspace", "工作空间|Workspace", "cube")}${button("drawer", "", "任务|Tasks", "path")}${button("lab", "world", "场景|Scene", "cube")}${button("lab", "camera", "相机|RGB-D", "camera")}</nav>
 <div class="grow"></div><div id="sourceBox" hidden>
 <button id="connection" data-key="pop" data-val="sourceMenu"></button>
 <div id="sourceMenu" class="glass popup" hidden>
@@ -623,7 +604,7 @@ ${[["closeGoal","靠近目标|Target"],["closeHand","靠近手|Hand"],["graspTop
 <div id="info"><small id="jawNote">${bi("夹指桌面容差 6 cm|Jaw overlap up to 6 cm")}</small><div id="contact"></div><div id="count"></div><div id="solutions">
 ${square("cycle", "-1", "上一个解|Previous solution", "back")}<output id="index"></output>${square("cycle", "1", "下一个解|Next solution", "next")}
 </div><div id="angles"></div><div id="near"></div><div id="scoreEntry">${button("scores", "", "比较候选解|Compare solutions", "chart")}</div>${legends}</div></div>
-${timeline}
+${trajectoryPanels}
 <div class="glass" id="runBar" hidden>
 <div id="runLine"><div id="runName"></div><div id="runTime"><output id="runClock"></output><div id="runTrack"><div></div></div></div>
 <div id="runPeak"></div>
@@ -658,7 +639,7 @@ ${button("isaac", "park", "双臂下垂|Park")}
 <section id="start">${button("pop", "sources", "准备姿态|Ready pose", "robot", "source")}${sideButtons}<div id="dual">${button("dual", "", "双臂|Dual")}</div>
 <div id="sources" class="popup glass" hidden>${["ready", "zero", "park", "snapshot", "detour"].map((k) => button("reset", k, sources[k])).join("")}<small id="stamp"></small></div></section>
 <div id="workspace"><div id="pairInfo" hidden></div>
-<div id="targetSwitch" hidden>${group("targetMode", [["pose","目标位姿|Studio IK"],["movep","点到点|LimX MoveP"],["movel","直线|LimX MoveL"],["joints","目标关节|Joint angles"]])}</div>
+<div id="targetSwitch" hidden>${group("targetMode", [["pose","目标位姿|GUI IK"],["movep","点到点|LimX MoveP"],["movel","直线|LimX MoveL"],["joints","目标关节|Joint angles"]])}</div>
 <section id="armEditor" hidden>
 <div class="jointHeading"><strong id="jointArm"></strong><span id="jointBasis"></span></div>
 ${joints.slice(0, 7).map((label, i) => row("goalJoint", i, label, "J" + (i + 1), "°")).join("")}
@@ -690,14 +671,8 @@ ${section("姿态|Orientation", "°")}${names
 </div>
 <section id="workspaceOpening">${row("opening", 0, "开度|Opening", "◫", "%")}</section>
 </div>
-<div id="teach">
-${jointGroup("左臂|Left arm", 0, 7)}${jointGroup("右臂|Right arm", 7, 7)}${jointGroup("头部|Head", 14, 2)}
-<details open><summary>${bi("夹爪|Grippers")}${icon("down")}</summary>${row("claw", 0, "左夹爪|Left gripper", "L", "%")}${row("claw", 1, "右夹爪|Right gripper", "R", "%")}</details>
 </div>
-</div>
-<footer><div id="actions">${button("adopt", "", "送入示教|Use in Teach")}${button("plan", "", "规划路径|Plan path", "path", "primary")}</div>
-<div id="fk" class="buttons">${button("asStart", "", "设为起点|Set as start")}${button("align", "", "更新目标|Update target", "cube", "primary")}</div>
-<div id="restore">${button("restore", "", "恢复示教前目标|Restore previous plan", "back")}</div>
+<footer><div id="actions"><button data-key="align" data-val="wristExit" hidden>${bi("预览分离|Preview separation")}</button>${button("plan", "", "规划路径|Plan path", "path", "primary")}</div>
 <div id="armControl" hidden>
 <div id="presetScene" hidden>${bi("快捷姿势 · 无桌测试|Presets · No table")}</div><div id="quickRow">
 ${button("quickPose", "prepare", "待命|Prepare")}
@@ -710,7 +685,7 @@ ${button("armPath", "send", "发送到真机|Send to Robot", "robot", "primary")
 ${button("armPath", "stop", "停止发帧|Stop streaming")}
 </div>
 <div id="estimate"></div><section id="isaacPanel" hidden>
-<div class="buttons" id="executeRow">${button("isaac", "sync", "同步起点|Sync start")}${button("isaac", "run", "执行路径|Run path", "", "primary")}</div>
+<div class="buttons" id="executeRow">${button("isaac", "sync", "同步起点|Sync start")}<button id="pathTime" type="button" data-key="toggle" data-val="timing" hidden></button>${button("isaac", "run", "执行路径|Run path", "", "primary")}</div>
 <small id="isaacNote"></small>
 <details id="moveError" hidden><summary role="alert"></summary><div></div></details></section>
 </footer>
@@ -727,7 +702,7 @@ ${dialog(
 )}
 ${dialog(
   "help",
-  "操作帮助|Studio controls",
+  "操作帮助|Tron2 GUI controls",
   [
     ["图层 · Map", "拖动扫描状态行可移动面板|Drag the scan status row to move the panel."],
     [
@@ -746,12 +721,11 @@ ${dialog(
     ["鼠标 · Mouse", "左键旋转，右键平移，滚轮缩放|Orbit, right-drag to pan, scroll to zoom"],
     ["G / R / T", "平移 / 旋转 / 组合|Translate / Rotate / Combined"],
     ["选抓取点 · Pick grasp", "点击点云或相机画面，定位可见表面，保留朝向。Esc 取消|Pick a cloud or camera surface. Orientation stays fixed. Esc to cancel."],
-    ["选择手臂 · Arm", "工作空间用左右臂按钮，示教时可直接点关节|Use the arm selector in Workspace. Click joints in Teach."],
+    ["选择手臂 · Arm", "在工作空间选择左臂或右臂|Select the left or right arm in Workspace."],
     ["F / Esc", "聚焦目标 / 取消|Focus target / Cancel"],
     ["Shift", "滚轮或加减键微调|Fine step with wheel or ±"],
     ["选点 · Pick", "Shift + 单击桌面设置 X、Y，保持高度|Shift-click table to set X and Y at current height"],
     ["目标关节 · Joint angles", "按选中逆解编辑 J1–J7，无解时从起点开始。真机编辑后点击执行关节，直接发送 MoveJ。|Edit J1–J7 from the selected IK or start. Run joints sends a direct MoveJ on hardware."],
-    ["示教 · Teach", "编辑关节后返回工作空间更新目标|Edit joints and return to update the target"],
     ["快照 · Snapshot", "在起点菜单载入已保存的真机姿态|Load recorded feedback from the start menu"],
   ]
     .map(([key, label]) => "<p><kbd>" + key + "</kbd>" + bi(label) + "</p>")
@@ -882,8 +856,7 @@ function drawProgram(p) {
 function drawer(open) {
   if (open) document.body.classList.remove("folded");
   get("program").hidden = !open;
-  show("timeline", !open && !!state.kind);
-  if (open) get("timing").hidden = get("curves").hidden = true;
+  drawTiming(state);
   host.querySelector("aside").classList.toggle("tasks", open);
   stepCmd(open ? "open" : "close");
   if (open) {
@@ -1179,7 +1152,7 @@ function drawDojo(a, prev) {
     b.setAttribute("aria-pressed", String(current));
   }
   for (const b of all(".dojoPages button")) b.disabled = !ready || a.layouts < 2;
-  document.title = task.split("|")[0] + " · TRON2 Studio";
+  document.title = task.split("|")[0] + " · Tron2 GUI";
   if ((waiting || lost) && prev?.status !== a.status) {
     for (const img of all(".photo img")) {
       img.onload = null;
@@ -1208,6 +1181,7 @@ function connectionLabel(a) {
   const badge = get("connection");
   const text = !a ? "选择连接|Connect" : a.executing ? "真机执行中|Robot executing" : a.real ?
     ({live:"真机已连接|Robot", starting:"连接真机中|Connecting", stale:"等待反馈|Waiting", lost:"真机未连接|Retry robot"})[a.status] :
+    a.gpuUnavailable ? "无空闲显卡|No GPU available" :
     ({live:"仿真已连接|Isaac Lab", starting:"仿真启动中|Starting Isaac", stale:"等待反馈|Waiting", lost:"仿真已断开|Isaac offline"})[a.status];
   const fps = a?.fps && state.vision.status === "live" ? " · " + a.fps + " FPS" : "";
   badge.title = (a?.real ? "头部相机接收 · Head input" : "仿真接收 · Isaac input") + fps +
@@ -1239,7 +1213,7 @@ function drawSources(s, prev) {
       img.removeAttribute("src");
       delete img.dataset.serial;
     }
-    if (!s.io?.task) document.title = "TRON2 Studio";
+    if (!s.io?.task) document.title = "Tron2 GUI";
   }
   show("sourceBox", true);
   show("offline", false);
@@ -1286,7 +1260,7 @@ function drawIsaac(a) {
       a.transition === "reset" ? "恢复本局中|Resetting layout" :
       ["previous", "next", "random"].includes(a.transition) ? "加载布局中|Loading layout" :
       "仿真启动中|Starting Isaac Lab",
-    lost: "仿真已断开|Isaac disconnected",
+    lost: a.gpuUnavailable ? "无空闲显卡|No GPU available" : "仿真已断开|Isaac disconnected",
     stale: "等待仿真反馈|Awaiting feedback",
     live: a.rtf ? "Isaac 仿真 · " + a.rtf + "×|Isaac Lab · " + a.fps + " FPS" : "仿真已连接|Isaac connected",
   };
@@ -1301,6 +1275,21 @@ function drawIsaac(a) {
 }
 // Feedback may arrive between pointerdown and click. Keep the button and
 // its label mounted until the action actually changes.
+function drawPlanButton(plan, s) {
+  const exit = s.status === "invalid_start" && (!s.dual || s.contact?.includes("base_Link")) && s.count > 0;
+  const planning = s.status === "planning";
+  plan.disabled = !s.count && !planning;
+  plan.hidden = s.scheduled || !(exit || planning ||
+    ["preview", "timeout", "review_failed", "failed"].includes(s.status));
+  const label = planning ? "取消规划|Cancel plan" :
+    exit ? "规划到目标|Plan to target" : "规划路径|Plan path";
+  if (plan.dataset.label !== label) {
+    plan.dataset.label = label;
+    setBi(plan, label);
+    plan.title = label.replace("|", " · ");
+  }
+}
+
 function drawRunButton(run, s, a, direct, adjusting, teach) {
   const label = adjusting ? "调节中|Adjusting" :
     a.planning ? "取消规划|Cancel planning" :
@@ -1322,6 +1311,10 @@ function jawOnDesk(s) {
 }
 
 function motionFailure(error) {
+  if (error.startsWith("Preset collision:") && error.includes("base_Link") && /D405_|plate_/.test(error))
+    return "腕相机或支架靠近机身，请规划分离路径 · Plan a separating path";
+  if (error.startsWith("Preset collision:") && /D405_|plate_|wrist_|grasper_/.test(error) && !error.includes("desk"))
+    return "预设未执行，请先预览分离 · Preview separation first";
   if (error === "Jaw outside tabletop recovery range") return "夹指超出桌面退出范围 · Check table height";
   if (error === "No vertical lift found") return "未找到竖直抬升路径 · No vertical lift found";
   if (!error.startsWith("MoveJ rejected by controller")) return error;
@@ -1341,7 +1334,8 @@ function drawMotionFeedback(s) {
     panel.open = false;
     panel.dataset.generation = String(s.sources?.generation);
   }
-  if (a?.error) {
+  if (a?.error?.startsWith("Preset collision:") && a.available) panel.hidden = true;
+  else if (a?.error) {
     const detail = panel.querySelector("div");
     if (panel.hidden || detail.textContent !== a.error) {
       panel.querySelector("summary").textContent = "上次指令 · " + motionFailure(a.error);
@@ -1349,7 +1343,7 @@ function drawMotionFeedback(s) {
       panel.hidden = false;
     }
   }
-  if (pendingRun && (changed || !a || a.busy || a.error !== pendingRun.error)) {
+  if (pendingRun && (changed || !a || a.busy || a.mountReview || a.error !== pendingRun.error)) {
     clearTimeout(pendingRun.timer);
     pendingRun = null;
     get("toast").hidden = true;
@@ -1416,7 +1410,8 @@ function drawLink(s) {
       note.hidden = !!a.error;
     } else {
       get("isaacNote").hidden = false;
-      setBi(get("isaacNote"), a.status === "lost" ? (a.task ? "请在顶栏重连|Retry from the toolbar" : "请重新启动仿真|Restart the simulator") :
+      setBi(get("isaacNote"), a.gpuUnavailable ? "无空闲显卡，请手动重连|No GPU available · Retry manually" :
+      a.status === "lost" ? (a.task ? "请在顶栏重连|Retry from the toolbar" : "请重新启动仿真|Restart the simulator") :
       a.status !== "live" ? "等待仿真反馈|Awaiting feedback" :
       a.motionError ? "仿真控制器拒绝动作|" + a.motionError : presetMessage(a) ? presetMessage(a) :
       !a.busy && a.armReceipt?.includes("skipped") ? "上次目标已接近，原厂跳过动作|Last MoveJ skipped · Target already close" :
@@ -1636,16 +1631,27 @@ function trajectory(action, value = null) {
 }
 get("derivative").onchange = (e) => trajectory("curve", +e.target.value);
 function drawTiming(s) {
-  if (get("timeline").hidden || !s.chart) {
+  const time = get("pathTime");
+  time.hidden = !s.chart || !s.kind || !Number.isFinite(s.duration) || s.duration <= 0 ||
+    s.status === "joint_target" || s.simulation.active || s.inspecting !== null ||
+    s.vision.inspect || s.program.current >= 0 || !get("program").hidden;
+  if (time.hidden) {
     get("timing").hidden = get("curves").hidden = true;
     return;
   }
+  // Offline planning has no device controls. Keep speed and export accessible there too.
+  const parent = get(s.io ? "executeRow" : "actions");
+  if (time.parentElement !== parent) parent.insertBefore(time, s.io ? raw("isaac", "run") : null);
   const c = s.chart;
   const nativePose = c.mode === "MoveP" || c.mode === "MoveL";
   const seconds = n => Number(n.toFixed(2)) + " s";
-  setBi(host.querySelector(".timingButton"), nativePose
-    ? "用时 " + seconds(s.duration) + "|Duration"
-    : "轨迹 " + c.percent + "%|Trajectory");
+  const duration = seconds(s.duration);
+  if (time.dataset.duration !== duration) {
+    time.dataset.duration = duration;
+    setBi(time, duration + "|预计 · Est.");
+    time.title = "预计执行时间 · Estimated duration " + duration + " · 调速与导出 · Speed and export";
+    time.setAttribute("aria-label", time.title);
+  }
   if (get("timing").hidden) return;
   get("eta").textContent = s.duration.toFixed(2) + " s";
   setBi(get("timing").querySelector("strong"), nativePose
@@ -1653,12 +1659,12 @@ function drawTiming(s) {
   for (const b of all('[data-key="scale"]')) {
     const pct = +b.dataset.val;
     b.classList.toggle("active", pct === c.percent);
-    // Match the native planner's whole 300 Hz ticks. The timeline shows returned duration.
+    // Match the native planner's whole 300 Hz ticks. Show the returned duration beside Run path.
     b.textContent = nativePose ? seconds(Math.ceil(30000 / pct) / 300) : pct + "%";
   }
   const n = c.times.length - 1;
   get("review").innerHTML = nativePose
-    ? bi("原厂规划 · Studio 未检查碰撞|LimX · No Studio collision checks")
+    ? bi("原厂规划 · Tron2 GUI 未检查碰撞|LimX · No Tron2 GUI collision checks")
     : bi("✓ 限位与碰撞采样复核通过|Limits and sampled collisions checked") +
     bi(n + " 段|" + n + (n === 1 ? " segment" : " segments"));
   get("peakTitle").innerHTML =
@@ -1797,7 +1803,7 @@ function redrawScores(s) {
     get("browse").querySelector("output").textContent = s.index + 1 + " / " + s.count;
   }
   setBi(get("iklabel"), "选中解|Selected IK");
-  raw("choose", "").disabled = !entries.length || s.status === "invalid_start" || s.status === "planning";
+  raw("choose", "").disabled = !entries.length || s.status === "planning" || (s.status === "invalid_start" && s.dual && !s.contact?.includes("base_Link"));
 }
 
 let nearKey = "",
@@ -2084,7 +2090,6 @@ function drawLab(s) {
   raw("dual", "").disabled = (s.link.connected && !s.sources) || s.page === "teach";
   show("dual", s.page !== "teach");
   raw("dual", "").classList.toggle("active", s.dual);
-  raw("page", "teach").disabled = s.dual;
   raw("drawer", "").disabled = s.dual;
   show("pairInfo", s.dual);
   if (s.dual) {
@@ -2103,7 +2108,6 @@ function drawLab(s) {
         (s.hardware ? " goal · Robot" : " goal · Simulation only"),
     );
   }
-  raw("adopt", "").disabled = s.dual || !s.count;
   show("scoreEntry", !limxName(s) && !lab && !s.dual && !!s.scores.length && s.status !== "planning" && !s.scheduled);
   drawNearby(s);
   redrawScores(s);
@@ -2311,7 +2315,7 @@ get("projectFile").onchange = async (e) => {
   try {
     if (file.size > 5700000) throw Error();
     const doc = JSON.parse(await file.text());
-    if (!doc || doc.schema !== "tron2-studio/1") throw Error();
+    if (!doc || !["tron2-gui/1", "tron2-studio/1"].includes(doc.schema)) throw Error();
     if (confirm("载入将替换当前起点、目标、场景和任务。继续？\nReplace start, targets, scene and tasks?"))
       send("project", doc);
   } catch {
@@ -2401,7 +2405,7 @@ const toast = (msg) => {
 const show = (id, yes) => (get(id).hidden = !yes);
 const fmt = (v, n = 2) => Number(v.toFixed(n)).toString();
 const limxNote = s => s.linearReady ? "直线已有解，点击直线查看|MoveL ready · Select to preview" :
-  s.status === "ok" ? "仅原厂规划 · Studio 不检查碰撞|LimX only · No Studio collision checks" :
+  s.status === "ok" ? "仅原厂规划 · Tron2 GUI 不检查碰撞|LimX only · No Tron2 GUI collision checks" :
   s.status === "no_ik" ? "原厂未找到逆解|" + limxName(s) + " · IK failed" :
   statusLabels[s.status] || "原厂规划中|LimX " + limxName(s);
 const limxName = s => s.planner === "movep" ? "MoveP" : s.planner === "movel" ? "MoveL" : "";
@@ -2524,12 +2528,52 @@ const scanNames = {
   complete: "已完成|Complete",
 };
 const profileNames = { current: "2.8.7", legacy: "±43°", custom: "自定义 / Custom" };
-function renderScan(m, teach) {
-  show("survey", !teach);
-  if (teach) return;
+function renderYaw(m) {
+  const y = m.yawInfo;
+  show("yawReadout", !!y);
+  show("fixedTest", !m.yaw);
+  if (!y) return;
+  get("yawPose").textContent = (y.side === "left" ? "左臂" : "右臂") +
+    " · P " + fmt(y.pitch) + "° · R " + fmt(y.roll) + "°";
+  const numbers = raw("map", "numbers:");
+  numbers.hidden = m.space !== "xy" || y.points > 300;
+  const pt = y.selected;
+  const el = get("yawDetail");
+  if (!pt) {
+    el.innerHTML = bi("点选色块或球体查看可用角度|Pick a tile or sphere to inspect Yaw");
+    return;
+  }
+  const legend = {direct:"直连", via:"绕行", endpoint:"仅终点", pending:"待计算",
+                  unknown:"路径未确定", miss:"未找到无碰撞终点"};
+  const angles = pt.states.map((status, i) => {
+    const a = -180 + y.step * i;
+    const on = pt.angles.includes(a);
+    const cls = on ? (m.yawMode === "end" ? "direct" : status) : status === "unknown" ? "uncertain" : "off";
+    return '<span class="' + cls + '" title="' + legend[status] + '">' +
+      (status === "pending" ? "…" : a + "°") + "</span>";
+  });
+  el.innerHTML = '<div class="line"><b>XYZ ' + pt.cm.map(v=>fmt(v,2)).join(" / ") +
+    ' cm</b><strong>' + pt.angles.length + ' / ' + y.size + '</strong></div>' +
+    '<div class="yawAngles">' + angles.join("") + '</div>' +
+    '<div class="yawLegend">' +
+    (m.yawMode === "end" ? '<b>终点通过</b>' :
+      '<b>直连</b>' + (m.yawMode === "path" ? '<em>绕行</em>' : '') + '<i>未确定</i>') +
+    (pt.axes === null ? "" : '<span>夹持轴 ' + pt.axes + ' / 12</span>') + '</div>' +
+    '<small>只读选点 · 右侧目标不变 / Inspect only</small>';
+}
+function renderScan(m, hidden, side) {
+  show("survey", !hidden);
+  if (hidden) return;
+  show("scanScope", !!side);
+  if (side) {
+    const scope = get("scanScope");
+    scope.textContent = side === "left" ? "左臂扫描 · Left arm scan" : "右臂扫描 · Right arm scan";
+    scope.title = "另一臂固定在起点，选点后规划双臂 · Other arm at start. Pick to plan both arms.";
+  }
   const xyz = m.space === "xyz";
   const on = m.space !== "point" && m.state !== "off";
   show("progress", on);
+  renderYaw(m);
   show("diffBar", on && !!m.difference);
   const toggle = get("survey").querySelector('[data-key="toggle"]');
   toggle.disabled = !on;
@@ -2570,20 +2614,20 @@ function renderScan(m, teach) {
   get("samplePlane").textContent = m.sliceCm
     .map(([i, v]) => planeNames[i] + " · " + "XYZ"[i] + " = " + fmt(v) + " cm")
     .join(" / ");
-  const done = m.stats.reduce((sum, s) => sum + s.done, 0),
-    total = m.total * m.stats.length;
+  const done = m.yawInfo ? m.yawInfo.done : m.stats.reduce((sum, s) => sum + s.done, 0),
+    total = m.total * (m.yawInfo ? m.yawInfo.size : m.stats.length);
   const percent = (100 * done) / total;
   const st = m.stats[0];
   const complete = m.state === "complete";
   const measuring = !!quality[m.layer];
   const message = complete
-    ? st[measuring ? "B" : m.layer] + " / " + total / m.stats.length
+    ? m.yawInfo ? m.yawInfo.points + " / " + m.total : st[measuring ? "B" : m.layer] + " / " + total / m.stats.length
     : Math.round(percent) + "%";
   get("progress").innerHTML =
     "<i></i>" +
-    bi(complete ? stages[m.layer] : scanNames[m.state]) +
+    bi(complete ? (m.yaw ? "有可用角度的点|Reachable points" : stages[m.layer]) : scanNames[m.state]) +
     "<b>" +
-    m.layer +
+    (m.yaw ? "Yaw" : m.layer) +
     " · " +
     message +
     "</b>" +
@@ -2607,7 +2651,7 @@ function renderScan(m, teach) {
     : "";
   get("mapNote").innerHTML = measuring ? bi(qualityNote[m.layer]) : bi(notes);
   get("diffBar").innerHTML = comparison;
-  for (const cmd of ["compare", "paths"]) raw("map", cmd + ":").disabled = measuring;
+  for (const cmd of ["compare", "paths"]) raw("map", cmd + ":").disabled = measuring || m.yaw;
   show("heat", measuring);
   if (measuring) {
     const decimals = m.layer === "D" ? 5 : 2;
@@ -2630,7 +2674,13 @@ function renderScan(m, teach) {
     input.nextElementSibling.textContent = m[k] + (k === "opacity" ? "%" : " mm");
     input.parentElement.hidden = k === "radius" && !xyz;
   }
-  get("drawLimit").textContent = m.drawn < m.visible ? "显示 / Showing " + m.drawn + " / " + m.visible : "";
+  get("drawLimit").textContent = m.drawn < m.visible ? "显示 / Showing " + m.drawn + " / " + m.visible :
+    m.yaw && !xyz && m.yawInfo.points > 300 ? "超过 300 个有效点，点选查看数量 · Pick for counts" : "";
+  if (m.yaw) {
+    get("stats").textContent = done + " / " + total + " 个姿态 · 缓存 " + m.hits + " · " +
+      m.elapsed.toFixed(1) + " s";
+    return;
+  }
   get("stats").innerHTML =
     "<table><tr><th>组别 · Group</th><th>A</th><th>B</th><th>C</th><th>?</th></tr>" +
     m.stats
@@ -2713,14 +2763,15 @@ const armDialog = get("armConfirm");
 armDialog.addEventListener("close", () => {
   if (armToken) {
     dismissedToken = armToken;
-    send("robotPath", "cancel");
+    if (state.sources) send("isaac", ["cancelExit", armToken]);
+    else send("robotPath", "cancel");
   }
   armToken = null;
 });
 function drawArm(s) {
   const m = s.robotPath;
   show("armControl", !!m && !s.dual && s.page === "workspace" && s.profile === "current");
-  if (!m) return;
+  if (!m) return drawArmDialog(s.hardware?.mountReview);
   const go = raw("armPath", "send"),
     stop = raw("armPath", "stop");
   const held = m.controller === "ST_HOLDING" && s.link.connected;
@@ -2787,7 +2838,9 @@ function drawArm(s) {
       }[m.error] || "未完成 · Not completed — " + m.error;
     note.append(detail);
   }
-  const r = m.review;
+  drawArmDialog(m.review);
+}
+function drawArmDialog(r) {
   if (!r && armDialog.open) armDialog.close();
   if (!r || armDialog.open || armToken === r.token || dismissedToken === r.token) return;
   armToken = r.token;
@@ -2804,7 +2857,11 @@ function drawArm(s) {
   confirm.setAttribute("aria-label", name.replace("|", " · "));
   confirm.title = confirm.getAttribute("aria-label");
   const rows =
-    r.action === "home"
+    r.mountExit ? [
+      ["手臂|Arm", bi(pair ? "双臂|Both arms" : r.side === "right" ? "右臂|Right arm" : "左臂|Left arm")],
+      ["最大单轴转角|Max joint travel", r.maxDegrees.toFixed(1) + "°"],
+      ["路径|Path", bi("远离机身至目标|Separate and reach target")],
+    ] : r.action === "home"
       ? [
           ["执行方式|Action", bi("主控回位|Controller Home")],
           ["本地碰撞检查|Local collision check", bi("不执行|Skipped")],
@@ -2833,7 +2890,7 @@ function drawArm(s) {
             ["末端位移|End-effector displacement", r.distance.toFixed(1) + " cm"],
           ];
   if (r.method && r.action !== "home") rows.push(["控制方式|Command", r.method]);
-  if (["MoveP","MoveL"].includes(r.method)) rows.push(["本地碰撞检查|Studio collision check", bi("不执行|Skipped")]);
+  if (["MoveP","MoveL"].includes(r.method)) rows.push(["本地碰撞检查|Tron2 GUI collision check", bi("不执行|Skipped")]);
   if (pair && r.includeTable === false) rows.push(["环境|Scene", bi("无桌测试|No table")]);
   if (r.action !== "home")
     rows.push(["预计用时|Estimated duration", r.seconds.toFixed(1) + " s"], ["速度|Speed", r.percent + "%"]);
@@ -2861,8 +2918,6 @@ function draw(s) {
   drawProgram(s.program);
   drawLink(s);
   drawArm(s);
-  show("restore", s.restore && s.page !== "teach" && !s.link.connected);
-  host.querySelector("[data-key=asStart]").disabled = s.link.connected;
   host.querySelector(".source").disabled = s.link.connected && s.page !== "teach";
   host.querySelector(".profile").disabled = s.link.connected;
   for (const e of all("#opening0 input,#opening0 button")) e.disabled = s.link.connected;
@@ -2882,29 +2937,19 @@ function draw(s) {
   if (s.notice === "surfaceSet") toast("抓取点已移到可见表面 · 朝向不变|Surface selected · Orientation unchanged");
   raw("align", "park").hidden = teach || s.dual || s.vision.inspect || s.program.current >= 0;
   raw("align", "park").disabled = !!s.io?.busy;
-  show("teach", teach);
   show("modes", !teach);
   show("actions", !teach);
-  show("fk", teach);
-  if (!prev || prev.page !== s.page || prev.side !== s.side || prev.selected !== s.selected) {
-    const g = get("group" + (s.selected < 7 ? 0 : s.selected < 14 ? 7 : 14));
-    if (teach) {
-      for (const start of [0, 7, 14]) get("group" + start).open = g === get("group" + start);
-      if (prev?.page === s.page && !editing) get("joint" + s.selected).scrollIntoView({ block: "nearest" });
-    }
-    if (prev?.page !== s.page) get("editorScroll").scrollTop = 0;
-  }
+  if (prev?.page !== s.page) get("editorScroll").scrollTop = 0;
   for (const el of all("button[data-val]")) {
     const { key, val } = el.dataset;
     if (["dojo","table","switch","density","quality","surface","targetMode"].includes(key) || val === "sourceMenu" || val === "selfPoints") continue;
     const active = key === "layer" ? s.layers[val] : s[key] === val;
     if (key !== "profile" || !get("limits").open) el.classList.toggle("active", !!active);
   }
-  renderScan(s.scan, s.status === "adjusting" || teach || s.dual || s.vision.inspect || s.program.current >= 0);
+  renderScan(s.scan, s.status === "adjusting" || teach || s.vision.inspect || s.program.current >= 0,
+    s.dual ? s.side : null);
   host.classList.toggle("replaying", s.program.current >= 0);
   curves(s, prev);
-  get("rate").textContent = s.speed + "×";
-  host.querySelector('[data-key="loop"]').classList.toggle("active", s.loop);
   const profile = host.querySelector(".profile"),
     source = host.querySelector(".source");
   profile.innerHTML = icon("tune") + bi(profiles[s.profile]) + icon("down");
@@ -2946,29 +2991,6 @@ function draw(s) {
   );
   range(get("offset0"), s.offset, Math.min(-100, s.offset), Math.max(150, s.offset), 1);
   range(get("opening0"), s.openings[sideIndex()], 0, 100, 1);
-  s.openings.forEach((v, i) => range(get("claw" + i), v, 0, 100, 1));
-  s.q.forEach((v, i) => {
-    const row = get("joint" + i);
-    range(row, v, s.ranges[0][i], s.ranges[1][i], 1);
-    row.classList.toggle("selected", s.selected === i);
-  });
-  for (const first of [0, 7]) {
-    const budget = s.limits[2];
-    const j = first + 6;
-    get("budget" + first).innerHTML = bi(
-      budget === null
-        ? "腕部独立限位|Independent wrist limits"
-        : "腕部用量 " +
-            fmt(Math.abs(s.q[j - 1]) + Math.abs(s.q[j]), 2) +
-            " / " +
-            fmt(budget) +
-            "°|Wrist usage · J7 ∈ [" +
-            fmt(s.ranges[0][j]) +
-            ", " +
-            fmt(s.ranges[1][j]) +
-            "]°",
-    );
-  }
   const stalePath = s.status === "ok" && s.io?.status === "live" && !s.io.busy && !s.io.aligned;
   const good = !stalePath && ["preview", "ok", "clear", "joint_target"].includes(s.status);
   get("indicator").className = good ? "ok" : ["solving", "planning", "adjusting"].includes(s.status) ? "busy" : "warn";
@@ -2978,6 +3000,9 @@ function draw(s) {
     jawOnDesk(s) ? "起点夹指贴桌|Jaw at tabletop" :
     s.io?.outsideLimits && s.status === "invalid_start" ? "超出规划范围|Outside planning range" :
     stalePath ? "路径起点已过期|Path start out of date" :
+    s.mountExit ? "已规划远离机身路径|Separation path planned" :
+    s.escape && s.kind === "C2" ? "先分离，再到目标|Separate, then approach" :
+    s.escape ? "已找到分离路径|Separation path ready" :
     s.linearReady && s.status === "planning" ? "MoveP 求解中 · 直线已有解|MoveL ready · Select to preview" :
     s.linearReady && s.status === "no_ik" ? "MoveP 未找到解 · 直线已有解|MoveL ready · Select to preview" :
     s.linearReady ? "MoveP 未收敛 · 直线已有解|MoveL ready · Select to preview" :
@@ -2990,7 +3015,7 @@ function draw(s) {
       ? "无碰撞解 " + s.count + " / " + s.total + "|Collision-free IK solutions"
       : statusLabels[s.status] || statusLabels.failed,
   );
-  setBi(get("jawNote"), limxName(s) ? "仅原厂规划 · Studio 不检查碰撞|LimX only · No Studio collision checks" :
+  setBi(get("jawNote"), limxName(s) ? "仅原厂规划 · Tron2 GUI 不检查碰撞|LimX only · No Tron2 GUI collision checks" :
     "夹指桌面容差 6 cm|Jaw overlap up to 6 cm");
   show("jawNote", !teach && targetMode === "pose" && (limxName(s) || s.sources?.current !== "robot" || s.sources.table.enabled));
   get("contact").textContent = s.contact;
@@ -3018,39 +3043,27 @@ function draw(s) {
     if (s.missing)
       setBi(get("status"), s.missing === "left" ? "左臂未找到解|No left IK" : "右臂未找到解|No right IK");
   }
-  const plan = host.querySelector("[data-key=plan]");
-  plan.disabled = !s.count || s.status === "invalid_start";
-  plan.hidden = s.status === "joint_target" ||
-    (s.scheduled || !["planning", "preview", "timeout", "review_failed", "failed"].includes(s.status));
-  setBi(plan, s.status === "planning" ? "取消规划|Cancel plan" : "规划路径|Plan path");
+  const exitButton = raw("align", "wristExit");
+  const exitLabel = s.side === "right" ? "预览右臂分离|Preview right arm exit" : "预览左臂分离|Preview left arm exit";
+  if (exitButton.dataset.label !== exitLabel) {
+    exitButton.dataset.label = exitLabel;
+    setBi(exitButton, exitLabel);
+    exitButton.title = exitLabel.replace("|", " · ");
+  }
+  const bodyOverlap = s.mountExit || [s.contact, s.hardware?.error].some(
+    x => x?.includes("base_Link") && /D405_|plate_/.test(x));
+  exitButton.hidden = bodyOverlap || s.dual || s.vision.inspect || s.program.current >= 0 ||
+    !(s.escape || s.hardware?.check === "collision" || s.status === "invalid_start" ||
+      s.hardware?.error?.startsWith("Preset collision:"));
+  exitButton.disabled = !!s.io?.busy;
+  if (s.notice === "noWristExit") toast("此臂未找到分离路径，原目标已保留，可切换另一臂|No exit · Target kept · Try other arm");
+  drawPlanButton(host.querySelector("[data-key=plan]"), s);
   if (s.notice === "longTrajectory") toast("轨迹超过 600 秒，无法导出|Export limit is 600 seconds");
   if (s.notice === "size")
     toast("采样点过多，请缩小范围或增大步长|Reduce bounds or increase spacing · 2.1M max");
-  show(
-    "timeline",
-    !s.simulation.active &&
-      !!s.kind &&
-      s.inspecting === null &&
-      !s.vision.inspect &&
-      s.program.current < 0 &&
-      get("program").hidden,
-  );
   drawTiming(s);
   drawSimulation(s);
   show("summary", s.program.current < 0 && !s.vision.inspect && !s.simulation.run);
-  get("summary").classList.toggle("raised", !!s.kind && get("program").hidden);
-  if (s.kind) {
-    setBi(get("play"), s.playing ? "暂停|Pause" : "播放|Play");
-    if (!get("seek").matches(":active")) get("seek").value = s.time / s.duration;
-    get("seek").style.setProperty("--fill", (s.time / s.duration) * 100 + "%");
-    get("time").textContent =
-      (["MoveP","MoveL"].includes(s.kind) ? "LimX " + s.kind : s.kind === "C1" ? "直连 · Direct" : "绕行 · Detour") +
-      " · " +
-      s.time.toFixed(1) +
-      " / " +
-      s.duration.toFixed(1) +
-      " s";
-  }
   if (s.notice === "projected") toast("已将仿真起点调整至新限位内|Simulated start adjusted to new limits");
   if (s.notice === "invalid") {
     const msg = "输入无效或超出限位|Invalid input or outside limits";
@@ -3123,7 +3136,8 @@ host.addEventListener("click", (e) => {
         const token = (dismissedToken = armToken);
         armToken = null;
         b.disabled = true;
-        send("robotPath", ["confirm", token]);
+        if (state.sources) send("isaac", ["confirmExit", token]);
+        else send("robotPath", ["confirm", token]);
         get("armConfirm").close();
       } else if (val === "stop") send("robotPath", "stop");
       return;
@@ -3302,17 +3316,13 @@ host.addEventListener("click", (e) => {
       send("scan", [cmd, cmd === "slice" ? +raw : raw]);
       return;
     }
+    case "align":
+      if (val === "wristExit") targetMode = "pose";
+      send(key, val);
+      return;
     case "plan":
       send(state.status === "planning" ? "cancel" : "plan");
       return;
-    case "jump":
-      send("jump", +val);
-      return;
-    case "rate": {
-      const rates = [0.25, 0.5, 1, 1.5, 2, 4];
-      send("speed", rates[(rates.indexOf(state.speed) + 1) % rates.length]);
-      return;
-    }
     case "toggle":
       if (val === "scanPanel") get("quality").close();
       get(val).hidden = !get(val).hidden;
@@ -3373,7 +3383,6 @@ host.addEventListener("click", (e) => {
 host.addEventListener("input", (e) => {
   const row = e.target.closest(".row");
   if (["opacity", "radius"].includes(e.target.id)) send("scan", [e.target.id, +e.target.value]);
-  if (e.target === get("seek")) send("seek", +e.target.value);
   if (e.target === get("couple")) get("cap").disabled = !e.target.checked;
   if (!row || e.target.type !== "range") return;
   editing = row;

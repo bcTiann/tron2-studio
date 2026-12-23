@@ -82,21 +82,27 @@ function handPose({point,rotation:r}) {
   return {center:point,yaw};
 }
 
-// Orthographic splats, at 1 mm per texel. Always project a complete current
+// Orthographic splats, at 1 mm per texel in detail views. Always project a complete current
 // observation, never the two seconds of old poses retained for slices.
 function project(points,center,yaw,table,top,options={}){
-  const cos=Math.cos(yaw),sin=Math.sin(yaw),w=380;
-  const lo=top ? -190 : Math.floor(Math.min(table,center[2]-.09)*1000)-15;
-  const hi=top ? 190 : Math.ceil(Math.max(table+.1,center[2]+.16)*1000);
+  const cos=Math.cos(yaw),sin=Math.sin(yaw);
+  // The view and the hand are independent. Raster only the visible rectangle.
+  const viewport=top && options.viewport;
+  const origin=viewport ? viewport.center : center;
+  const pitch=viewport ? viewport.pitch : 1;
+  const w=viewport ? viewport.w : 380;
+  const lo=top ? -(viewport ? viewport.h/2 : 190) : Math.floor(Math.min(table,center[2]-.09)*1000)-15;
+  const hi=top ? -lo : Math.ceil(Math.max(table+.1,center[2]+.16)*1000);
   const h=hi-lo;
   const planes=Array.from({length:top?1:2},()=>({
-    w,h,hi,pixels:new Uint8ClampedArray(w*h*4),count:0
+    w,h,hi,origin,pitch,pixels:new Uint8ClampedArray(w*h*4),count:0
   }));
-  const zbuf=top?new Float32Array(w*h).fill(-Infinity):null;
+  if(top)return overheadPlane(points,planes[0],yaw,table,options);
   // A two-texel footprint keeps sparse head-camera returns visible when
   // downscaled. The slice, sensor picks, and stored cloud stay unchanged.
   function stamp(plane,x,y,z,alpha,rgb){
-    const u=Math.round(x+190),v=Math.round(hi-y);
+    const u=Math.round(x/pitch+w/2),v=Math.round(hi-y/pitch);
+    if(u<0||u>w||v<0||v>h)return;
     pixel(plane,u-1,v-1,z,alpha,rgb);
     pixel(plane,u,v-1,z,alpha,rgb);
     pixel(plane,u-1,v,z,alpha,rgb);
@@ -106,29 +112,63 @@ function project(points,center,yaw,table,top,options={}){
   function pixel(plane,u,v,z,alpha,rgb){
     if(u<0||u>=w||v<0||v>=h)return;
     const at=v*w+u,k=at*4,p=plane.pixels;
-    if(top){
-      if(zbuf[at]>=z)return;
-      zbuf[at]=z;
-    }else if(p[k+3]>=alpha)return;
+    if(p[k+3]>=alpha)return;
     p[k]=rgb>>>16; p[k+1]=(rgb>>>8)&255; p[k+2]=rgb&255;
     p[k+3]=alpha;
   }
   const useRGB=options.rgb && options.words===7;
-  const ceiling=top && options.maxCm!=null ? Math.round(table*10000)+options.maxCm*100 : Infinity;
   for(let i=0;i<points.length;i+=options.words||4){
-    // Discard high surfaces BEFORE z buffering so lower returns can win.
-    if(points[i+3]<=0 || points[i+2]>ceiling || !selected(points,i,options))continue;
+    if(points[i+3]<=0 || !selected(points,i,options))continue;
     const x=points[i]*.1-center[0]*1000,y=points[i+1]*.1-center[1]*1000;
     if(x*x+y*y>190*190)continue;
     const z=points[i+2]*.1,above=z-table*1000;
     const u=x*cos+y*sin,v=y*cos-x*sin;
     const rgb=color(points,i,above,options);
-    const alpha=(!useRGB && above<4? (top?28:86):245)*Math.min(1,points[i+3]/7300);
-    if(top)stamp(planes[0],u,v,above,alpha,rgb);
-    else{
-      stamp(planes[0],u,z,above,alpha,rgb);
-      stamp(planes[1],v,z,above,alpha,rgb);
-    }
+    const alpha=(!useRGB && above<4?86:245)*Math.min(1,points[i+3]/7300);
+    stamp(planes[0],u,z,above,alpha,rgb);
+    stamp(planes[1],v,z,above,alpha,rgb);
   }
   return planes;
 }
+
+// Packed RGBA matches the little-endian RGB/eye words in the camera packet.
+// Compare the original quantized height before expanding a return to 2x2.
+function overheadPlane(points,plane,yaw,table,options){
+  const {origin,w,h,pitch,pixels}=plane;
+  const length=w*h;
+  if(!heights || heights.length!==length)heights=new Int16Array(length);
+  const zbuf=heights;
+  zbuf.fill(-32768);
+  const rgba=new Uint32Array(pixels.buffer);
+  const stride=options.words||4,eyes=options.eyes??7,rgb=options.rgb && stride===7;
+  const desk=table*10000,ceiling=options.maxCm==null?Infinity:Math.round(desk)+options.maxCm*100;
+  const c=Math.cos(yaw)*.1/pitch,s=Math.sin(yaw)*.1/pitch;
+  const ox=origin[0]*10000,oy=origin[1]*10000;
+  let count=0;
+  for(let i=0;i<points.length;i+=stride){
+    const z=points[i+2],weight=points[i+3];
+    if(weight<=0 || z>ceiling || (stride===7 && !(eyes & (1<<(points[i+5]>>>8)))))continue;
+    const x=points[i]-ox,y=points[i+1]-oy;
+    const u=Math.round(w/2+x*c+y*s),v=Math.round(h/2+x*s-y*c);
+    if(u<0 || u>w || v<0 || v>h)continue;
+    count++;
+    const at=v*w+u;
+    if(u>0 && u<w && v>0 && v<h &&
+       z<=zbuf[at] && z<=zbuf[at-1] && z<=zbuf[at-w] && z<=zbuf[at-w-1])continue;
+    const above=(z-desk)*.1;
+    let word;
+    if(rgb)word=(points[i+4]&65535)|((points[i+5]&255)<<16);
+    else{
+      const col=color(points,i,above,options);
+      word=(col>>>16)|(col&65280)|((col&255)<<16);
+    }
+    word|=Math.round((!rgb && above<4?28:245)*Math.min(1,weight/7300))<<24;
+    if(u && v && z>zbuf[at-w-1]){zbuf[at-w-1]=z;rgba[at-w-1]=word}
+    if(u<w && v && z>zbuf[at-w]){zbuf[at-w]=z;rgba[at-w]=word}
+    if(u && v<h && z>zbuf[at-1]){zbuf[at-1]=z;rgba[at-1]=word}
+    if(u<w && v<h && z>zbuf[at]){zbuf[at]=z;rgba[at]=word}
+  }
+  plane.count=count;
+  return [plane];
+}
+let heights;

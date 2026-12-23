@@ -108,6 +108,13 @@ class LabTests(TestCase):
         self.assertEqual((steps, layout, slices), ([], grid, (1,)))
         np.testing.assert_allclose(targets[1].goal(), session.partner.goal())
         np.testing.assert_allclose(view[0], camera.position)
+        self.assertEqual(doc["schema"], "tron2-gui/1")
+        legacy = dict(doc, schema="tron2-studio/1", layout=doc["layout"].copy())
+        legacy["layout"].pop("yaw")
+        self.assertEqual(project.load(legacy, self.task.scene)[4], grid)
+        yaw_layout = dict(doc["layout"], analysis=False, yaw=True, paths=True)
+        yaw_doc = dict(doc, layout=yaw_layout, layer="C")
+        self.assertTrue(project.load(yaw_doc, self.task.scene)[4].yaw)
         doc["start"][0] = 20
         with self.assertRaises(ValueError):
             project.load(doc, self.task.scene)

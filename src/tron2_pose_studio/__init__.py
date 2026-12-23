@@ -1,1 +1,1 @@
-"""TRON2 Studio."""
+"""Tron2 GUI."""

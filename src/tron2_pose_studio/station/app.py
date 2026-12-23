@@ -144,6 +144,52 @@ def solve(task, cm, plan, cached, cancel, folder):
 def reviewed(tasks, cancel, solver, *args):
     """Inspect the complete selected polyline in the planning worker, including cached paths."""
     result = solver(*args)
+    if result.get("status") == "invalid_start" and result.get("free") and (
+        (solver is solve and args[2]) or (solver is exact and args[3])
+        or (solver is solve_pair and args[1])
+    ) and "base_Link" in result.get("contact", ""):
+        # A selected, direct departure only. No automatic retreat or cached C result.
+        from ..reach.planning import candidate as preview_candidate
+
+        task = tasks[0][0]
+        probe = PairWorld(task) if len(tasks) == 2 else World(task)
+        for goal in result["free"]:
+            if cancel.is_set():
+                return result
+            if probe.mount_exit_pairs(goal, cancel):
+                path = preview_candidate([probe.task.start, goal], "C1")
+                result = dict(result, status="ok", paths=[dict(path, mountExit=True)])
+                break
+        else:
+            return result
+    if len(tasks) == 1 and result.get("status") == "invalid_start" and (
+        (solver is solve and args[2]) or (solver is exact and args[3])
+    ):
+        # Inspect explicit, single-target plans only. Don't seed OMPL with
+        # a colliding state or alter the global reachability map.
+        task, _ = tasks[0]
+        from ..reach.planning import candidate as make_candidate
+
+        probe = World(task)
+        for goal in result["free"]:
+            if cancel.is_set():
+                return result
+            if probe.separating_wrist_path(task.start, goal):
+                path = make_candidate([task.start, goal], "C1")
+                result = dict(result, status="ok", C=True, paths=[dict(path, escape=True)])
+                break
+        else:
+            # The far target need not be a good initial separation direction.
+            # Start ordinary collision checks again at the clear waypoint.
+            waypoint = probe.wrist_exit()
+            if waypoint is not None:
+                for goal in result["free"]:
+                    if cancel.is_set():
+                        return result
+                    if probe.check([waypoint, goal], CHECK_STEP):
+                        path = make_candidate([task.start, waypoint, goal], "C2")
+                        result = dict(result, status="ok", C=True, paths=[dict(path, escape=True)])
+                        break
     if not result["paths"] or cancel.is_set():
         return result
     first = tasks[0][0]
@@ -159,9 +205,20 @@ def reviewed(tasks, cancel, solver, *args):
             for i, (task, cm) in enumerate(tasks)
         ):
             continue
-        if not world.check(path, CHECK_STEP):
+        mount_pairs = ()
+        if candidate.get("mountExit"):
+            if len(path) != 2:
+                continue
+            mount_pairs = world.mount_exit_pairs(path[1], cancel)
+            if not mount_pairs:
+                continue
+        elif not world.check(path, CHECK_STEP) and not (
+            candidate.get("escape") and world.exit_route(path)
+        ):
             continue
-        route, trace = parameterize(path, world.check)
+        route, trace = parameterize(path, None if candidate.get("escape") else world.check)
+        if mount_pairs:
+            route = replace(route, mount_pairs=mount_pairs)
         # A rejected first candidate can change which IK solution is shown first.
         free = result["free"]
         order = sorted(range(len(free)), key=lambda i: np.linalg.norm(path[-1] - free[i]))
@@ -204,7 +261,7 @@ class Station:
                 and self.peers.get(uid) is not None
             ),
         )
-        # Studio never uses the legacy MoveJ branch.
+        # Tron2 GUI never uses the legacy MoveJ branch.
         self.link.capable = False
         self.diagnostics = Diagnostics(args.reach_cache)
         self.execution = self.last_run = self.hold = None
@@ -239,6 +296,7 @@ class Station:
                 from .workbench import SelfMask
                 self.vision.mask = SelfMask(self.scene)
         self.section_sent = {}
+        self.overhead_clients = set()
         self.delivered = {}
         self.page = "workspace"
         self.mode = "all"
@@ -523,7 +581,9 @@ class Station:
             self.result = None
         self.contact = ""
         task, cm = self.task()
-        self.survey.sync(task, cm, self.teach or self.dual or defer)
+        # The map samples the selected arm with its partner at the scene start.
+        # Picking a sample still plans both targets together via solve_pair.
+        self.survey.sync(task, cm, self.teach or defer, self.target.pyr if self.target.frame != "tool" else None)
         if defer:
             # Discard obsolete paths now. Solve once the new camera/gripper pose settles.
             self.auto_due = None
@@ -597,7 +657,7 @@ class Station:
         try:
             result = fut.result()
         except Exception:
-            logger.exception("Studio solve failed")
+            logger.exception("Tron2 GUI solve failed")
             self.status = "failed"
             return
         if not self.dual and "scores" not in result:
@@ -623,8 +683,26 @@ class Station:
             else:
                 self.view.trace(self.task()[0], path)
             self.chart = self.route.chart(self.derivative)
-        elif self.status != "preview":
+        elif not self.plannable_preview():
             self.auto_due = None
+
+    def plannable_preview(self):
+        # Endpoint IK can succeed while the start overlaps a wrist proxy.
+        # Only the full planning pass checks whether a path separates it.
+        return self.status == "preview" or (
+            self.status == "invalid_start" and (not self.dual or "base_Link" in self.contact)
+            and bool(self.result and self.result.get("free"))
+        )
+
+    def tick_auto_plan(self, now):
+        if self.auto_due is None or now < self.auto_due or self.dragging or self.status == "solving":
+            return False
+        # Consume the edit once, even if the full planner rejects every exit.
+        self.auto_due = None
+        if self.plannable_preview() or self.planner in ("movep", "movel"):
+            self.invalidate(True)
+            return True
+        return False
 
     def load(self, q, openings, source):
         if not self.limits.accepts(q):
@@ -1101,6 +1179,12 @@ class Station:
                 h.anchor = None
 
     def _apply(self, key, v, uid):
+        if key == "view" and isinstance(v, list) and len(v) == 2 and v[0] == "overhead":
+            if uid in self.peers and v[1] is True:
+                self.overhead_clients.add(uid)
+            else:
+                self.overhead_clients.discard(uid)
+            return
         if key == "view" and isinstance(v, list) and len(v) == 2 and v[0] == "height":
             self.survey.view.viewport_heights[uid] = finite(v[1], 1, 20000)
             return
@@ -1348,9 +1432,6 @@ class Station:
             "adopt",
             "restore",
             "program",
-            "scan",
-            "sample",
-            "corner",
             "link",
             "pinIK",
         ):
@@ -1480,6 +1561,7 @@ class Station:
         elif key == "leave":
             if self.peers.get(v[0]) is v[1]:
                 self.peers.pop(v[0])
+                self.overhead_clients.discard(v[0])
                 if self.inspector == v[0]:
                     self.hover_ik = self.anchor_ik = self.inspector = None
                 self.editors.discard(v[0])
@@ -1513,14 +1595,17 @@ class Station:
                 raise ValueError
             self.survey.action(*v, uid)
             task, cm = self.task()
-            self.survey.sync(task, cm, self.teach)
+            self.survey.sync(task, cm, self.teach, self.target.pyr if self.target.frame != "tool" else None)
         elif key == "corner" and not self.teach:
             task, cm = self.task()
             self.survey.edit_corner(*v, task)
-            self.survey.sync(task, cm, False)
+            self.survey.sync(task, cm, False, self.target.pyr if self.target.frame != "tool" else None)
         elif key == "sample" and not self.teach:
             job, point = v
             if self.survey.job is job:
+                if job.layout.yaw:
+                    job.select(point)
+                    return
                 # Both grids refer to the grasp point, even when the selected
                 # rotation pivot is SDK TCP.
                 t.tcp = job.task.target(point) - t.shift
@@ -1623,6 +1708,24 @@ class Station:
             self.load(q, self.scene.openings, "edited")
         elif key == "align":
             task, _ = self.task()
+            if v == "wristExit":
+                if self.dual or self.teach or self.dragging or self.vision.inspect or p.preview:
+                    return
+                probe = World(replace(task, sim_single_arm=False))
+                exit_q = probe.wrist_exit()
+                if exit_q is None:
+                    self.notice = "noWristExit"
+                    return
+                # Keep an exact IK branch for the preview, not an explicit MoveJ edit.
+                self.planner = "studio"
+                t.manual = None
+                point, rot = probe.fk(exit_q)
+                t.tool = Rotation.from_matrix(rot) * SDK_FROM_TOOL
+                t.tcp = point - t.shift
+                t.reference(t.frame)
+                self.pinned = exit_q
+                self.invalidate(plan=True, preserve=True)
+                return
             park = v == "park"
             if park and (self.dual or self.vision.inspect or p.preview):
                 return
@@ -1847,6 +1950,8 @@ class Station:
             else [],
             "fixtures": self.scenery.state(self.scene),
             "cameraEdit": dict(
+                # Frame the calibrated work surface, never query task objects.
+                workArea=[*self.scene.table_center[:2], *self.scene.table_size[:2], self.scene.table_yaw],
                 height=self.scene.height, point=t.grasp.tolist(), tcp=t.tcp.tolist(), rotation=t.tool.as_matrix().tolist(),
                 anchor=self.edits[self.side].anchor, undo=bool(self.edits[self.side].past),
                 redo=bool(self.edits[self.side].future),
@@ -1900,6 +2005,8 @@ class Station:
             "arm": None
             if show is None
             else np.rad2deg(show[SLICES[self.side]] if self.dual else show).tolist(),
+            "mountExit": bool(self.route and r["paths"][0].get("mountExit")),
+            "escape": bool(self.route and r["paths"][0].get("escape")),
             "kind": r["paths"][0]["kind"] if self.route else None,
             "duration": duration,
             "time": self.t,
@@ -1954,16 +2061,7 @@ class Station:
                         self.notice = "invalid"
                 changed = self.survey.tick(self.dragging)
                 changed = self.preview_linear(now) or changed
-                if (
-                    self.auto_due is not None
-                    and now >= self.auto_due
-                    and not self.dragging
-                    and self.status != "solving"
-                ):
-                    self.auto_due = None
-                    if self.status == "preview" or self.planner in ("movep", "movel"):
-                        self.invalidate(True)
-                        changed = True
+                changed = self.tick_auto_plan(now) or changed
                 if not (
                     refresh or changed or events or was_playing or (self.link.owner and not self.offline)
                 ):
@@ -1975,7 +2073,7 @@ class Station:
                 self.playing = self.program.playing = False
                 if self.execution:
                     self.execution.cancel.set()
-                logger.exception("Studio event failed")
+                logger.exception("Tron2 GUI event failed")
 
     def publish(self, data):
         direction = self.target.tool.as_matrix()[:2, 0]
@@ -1985,7 +2083,7 @@ class Station:
         else:
             yaw = np.deg2rad(self.target.pyr[1])
             direction = (np.cos(yaw), np.sin(yaw))
-        pose = (*self.target.grasp, *direction, self.side, self.target.offset)
+        pose = (*self.target.grasp, *direction, self.side, self.target.offset, bool(self.overhead_clients))
         if self.vision.section_pose != pose:
             self.vision.section_pose = pose
             if self.vision.status == "paused" and self.vision.volume is not None:

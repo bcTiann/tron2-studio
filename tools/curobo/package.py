@@ -1,4 +1,4 @@
-"""Export the installed Studio model and the same collision/seed code used on Mac."""
+"""Export the installed Tron2 GUI model and the same collision/seed code used on Mac."""
 
 import argparse
 import inspect

@@ -1,4 +1,4 @@
-"""One explicit session per operator. No transport is opened by starting Studio."""
+"""One explicit session per operator. No transport is opened by starting Tron2 GUI."""
 
 from dataclasses import dataclass, replace
 import logging
@@ -315,7 +315,7 @@ class Link:
                 self.post("feedback", (epoch, current, still))
                 previous = current
                 if not self.capable:
-                    # Studio monitoring has no transition into the legacy motion branch.
+                    # Tron2 GUI monitoring has no transition into the legacy motion branch.
                     if isinstance(client, AuxiliaryClient) and current.verified:
                         self.flush_axes(client, epoch, current.pose)
                     stop.wait(0.02 if getattr(self.args, "studio_sources", False) else 0.1)
@@ -370,7 +370,7 @@ class Link:
             WebSocketException,
         ):
             if not stop.is_set():
-                logging.getLogger(__name__).exception("Studio feedback stopped")
+                logging.getLogger(__name__).exception("Tron2 GUI feedback stopped")
                 self.post("fault", epoch)
         finally:
             if client:

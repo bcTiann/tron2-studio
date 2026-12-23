@@ -14,7 +14,7 @@ from .scan import BITS, Layout
 from .sequence import MAX_STEPS, Step
 from .target import Target
 
-SCHEMA = "tron2-studio/1"
+SCHEMA = "tron2-gui/1"
 
 
 def encode(t):
@@ -81,7 +81,7 @@ def read_reference(doc):
 
 def load(doc, scene):
     if (
-        doc["schema"] != SCHEMA
+        doc["schema"] not in (SCHEMA, "tron2-studio/1")
         or doc["table"] != [scene.edge, scene.height]
         or doc["side"] not in ("left", "right")
     ):
@@ -116,6 +116,9 @@ def load(doc, scene):
     ]
     steps = [Step(x["kind"], x["side"], tuple(x["values"]), x["offset"]) for x in doc["steps"]]
     g = doc["layout"]
+    yaw = g.get("yaw", False)
+    if type(yaw) != bool or (yaw and (g["space"] == "point" or g["analysis"] or g["comparison"] or not g["paths"])):
+        raise ValueError
     layer = doc["layer"]
     if layer not in (*METRICS, *BITS) or any(type(g[k]) != bool for k in ("comparison", "paths", "analysis")):
         raise ValueError
@@ -135,6 +138,7 @@ def load(doc, scene):
         analysis=g["analysis"],
         paths=g["paths"],
         comparison=g["comparison"],
+        yaw=yaw,
     )
     slices = tuple(doc["slices"])
     if len(slices) > 3 or not all(type(x) == int and 0 <= x < 3 for x in slices):

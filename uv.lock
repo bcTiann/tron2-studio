@@ -951,7 +951,7 @@ easy = [
 ]
 
 [[package]]
-name = "tron2-studio"
+name = "tron2-gui"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [

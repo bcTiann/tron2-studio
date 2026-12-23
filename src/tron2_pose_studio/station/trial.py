@@ -1,4 +1,4 @@
-"""Shared ServoJ streaming for Studio and the standalone terminal runner."""
+"""Shared ServoJ streaming for Tron2 GUI and the standalone terminal runner."""
 
 import argparse
 import json

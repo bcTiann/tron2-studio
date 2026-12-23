@@ -1,4 +1,4 @@
-"""Rebuild and collision-check the selected Studio trajectory without device I/O."""
+"""Rebuild and collision-check the selected Tron2 GUI trajectory without device I/O."""
 
 import hashlib
 import json
@@ -121,7 +121,13 @@ def prepare(plan, scene, robot_id, pose, *, trial_deg=None, percent=None):
         vertices.shape == (len(vertices), 7) and np.allclose(vertices[0], q[arm], atol=1e-8, rtol=0),
         "Path start differs from export",
     )
-    route, _ = parameterize(vertices, world.check)
+    # Never lead back into the old overlap or round the separation waypoint.
+    exit_move = trial_deg is None and plan["mode"] == "stops" and len(vertices) == 3 and not world.valid(task.start)
+    if exit_move:
+        vertices = vertices.copy()
+        vertices[0] = task.start
+        require(world.exit_route(vertices), "Wrist exit changed. Replan.")
+    route, _ = parameterize(vertices, None if exit_move else world.check)
     require(
         route.mode == plan["mode"] and world.endpoint(vertices[-1], task.target(plan["cm"])),
         "Interpolation or endpoint changed",
@@ -130,7 +136,13 @@ def prepare(plan, scene, robot_id, pose, *, trial_deg=None, percent=None):
         percent = plan.get("percent", 10) if trial_deg is None else 10
     route = route.scaled(percent)
     full = route.sample(grid(route.duration))[0]
-    require(world.check(full, CHECK_STEP), "Route collision or model limit")
+    if exit_move:
+        # Both legs use monotone scalar progress. Check the transition
+        # between consecutive transmitted samples across the first knot.
+        split = np.searchsorted(grid(route.duration), route.times[1])
+        require(split > 0 and world.check(full[split - 1:], CHECK_STEP), "Blocked after wrist exit")
+    else:
+        require(world.check(full, CHECK_STEP), "Route collision or model limit")
     if trial_deg is None:
         # Never jump onto a stored waypoint. Join it smoothly, then retain the
         # entire selected curve, including the original obstacle detour.

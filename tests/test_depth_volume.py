@@ -150,3 +150,16 @@ class VolumeTests(TestCase):
         samples = unpack(packet)
         self.assertEqual(len(samples),169)
         self.assertTrue((samples[:,3] > 0).all())
+
+    def test_full_table_is_on_demand_and_only_current_observations_expand(self):
+        far = frame("head", shift=.68)
+        far[1].transform[1,3] = .35
+        near = frame("left_wrist")
+        def sample(serial, full, *views):
+            _, packet = self.volume.update(views, (*POSE, "left", 42., full), 0, False, self.pool, serial)
+            return unpack(packet)
+        self.assertEqual(len(sample(1, False, near, far)), 169)
+        self.assertEqual(len(sample(1, True, near, far)), 338)
+        self.assertEqual(len(sample(1, False, near, far)), 169)
+        self.volume.origin -= .3
+        self.assertEqual(len(sample(2, True, frame("left_wrist", stamp=2))),169)

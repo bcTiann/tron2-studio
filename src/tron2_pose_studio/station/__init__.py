@@ -1,6 +1,6 @@
-"""TRON2 Studio. Offline workspace and joint teaching share one Viser scene."""
+"""Tron2 GUI. Offline workspace and joint teaching share one Viser scene."""
 
-# Studio tasks with the same TRON2 base, table, calibrated cameras and joint layout.
+# Tron2 GUI tasks with the same TRON2 base, table, calibrated cameras and joint layout.
 ISAAC_TASKS = (
     "stack_blocks",
     "stack_bowls",

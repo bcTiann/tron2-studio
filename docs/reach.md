@@ -3,7 +3,7 @@
 在已准备好本地模型的仓库运行下列命令。Reach 额外依赖 OMPL 2.0.3，本次验证平台为 Apple Silicon、Python 3.12。OMPL 的 macOS wheel 需要系统版本 15 或以上。
 
 ```sh
-uv run --locked tron2-studio --offline --reach --port 8786
+uv run --locked tron2-gui --offline --reach --port 8786
 ```
 
 提供本机标定文件时，加上 `--robot-id`、`--calibration-root` 和 `--bundle`。可用 `--model-dir` 强制只读取现有模型。上述离线方式不接受控制器和相机主机，不会读取实时反馈或发送指令。另有显式只读快照模式，详见文末。不同浏览器会共享同一个服务的编辑状态。
@@ -39,7 +39,7 @@ A 为通过臂展必要条件并由 Mink 找到符合限位的关节解，按独
 仅在允许连接控制器时使用。在已安装本地模型的机器上，可以显式启动只读版本。
 
 ```sh
-uv run --locked tron2-studio --reach --read-only \
+uv run --locked tron2-gui --reach --read-only \
   --robot-host CONTROLLER_HOST --robot-id DACH_TRON2A_XXX --port 8787
 ```
 
@@ -63,7 +63,7 @@ uv run --locked tron2-studio --reach --read-only \
 uv run --locked python -m tron2_pose_studio.reach.build_native "$PWD/.venv/reach.dylib"
 export TRON2_REACH_LIB="$PWD/.venv/reach.dylib"
 uv run --locked python -m unittest discover -s tests -p test_reach_scan.py
-uv run --locked tron2-studio --offline --reach --port 8788
+uv run --locked tron2-gui --offline --reach --port 8788
 ```
 
 只使用自己编译的库。取消环境变量 `unset TRON2_REACH_LIB` 后重启，即可用 Python、Mink 和多进程扫描。两种模式的缓存隔离，报告设置中加速版标有 `engine=native1`。扫描结束显示耗时和命中数。评测新计算请指定空的 `--reach-cache` 目录。
